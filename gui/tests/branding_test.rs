@@ -803,6 +803,7 @@ fn service_problems_keep_distinct_explanations() {
             DaemonAvailability::NoDaemon,
             DaemonAvailability::UntrustedServer,
             DaemonAvailability::NeedsPrivilege,
+            DaemonAvailability::NeedsNewSession,
             DaemonAvailability::Unavailable,
             DaemonAvailability::Error,
         ]

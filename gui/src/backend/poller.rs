@@ -21,22 +21,25 @@ pub fn availability_after(error: &ClientError) -> DaemonAvailability {
     availability_with(error, || own_user_in_group(CONTROL_GROUP))
 }
 
-/// A socket that does not open means that this session has no group, even right after the user was added to it: the
-/// group comes with the next login. A refused user outside the control group needs the group too. The service also closes the
-/// connection when it has too many clients, and then the user can only wait.
+/// A socket that does not open means that this session has no group. `usermod` puts the user in the account database at
+/// once, but a session keeps the groups it started with, so a member whose session is older needs a new login, not the
+/// group again. A refused user outside the control group needs the group. The service also closes the connection when it
+/// has too many clients, and then the user can only wait.
 pub fn availability_with(
     error: &ClientError,
     in_control_group: impl FnOnce() -> Option<bool>,
 ) -> DaemonAvailability {
     match error {
         ClientError::Unavailable { .. } => DaemonAvailability::NoDaemon,
-        ClientError::NoPermission => DaemonAvailability::NeedsPrivilege,
-        ClientError::Refused if in_control_group() == Some(false) => {
-            DaemonAvailability::NeedsPrivilege
-        }
-        ClientError::Refused | ClientError::Lost { .. } | ClientError::Timeout => {
-            DaemonAvailability::Unavailable
-        }
+        ClientError::NoPermission => match in_control_group() {
+            Some(true) => DaemonAvailability::NeedsNewSession,
+            Some(false) | None => DaemonAvailability::NeedsPrivilege,
+        },
+        ClientError::Refused => match in_control_group() {
+            Some(false) => DaemonAvailability::NeedsPrivilege,
+            Some(true) | None => DaemonAvailability::Unavailable,
+        },
+        ClientError::Lost { .. } | ClientError::Timeout => DaemonAvailability::Unavailable,
         ClientError::UntrustedServer { .. } => DaemonAvailability::UntrustedServer,
         ClientError::Handshake { .. } | ClientError::Wire { .. } | ClientError::Daemon { .. } => {
             DaemonAvailability::Error
@@ -283,8 +286,10 @@ mod tests {
 
     #[test]
     fn a_new_member_of_the_group_is_told_to_log_in_again() {
-        for member in [Some(true), Some(false), None] {
-            let state = availability_with(&ClientError::NoPermission, || member);
+        let fresh = availability_with(&ClientError::NoPermission, || Some(true));
+        assert_eq!(fresh, DaemonAvailability::NeedsNewSession);
+        for stranger in [Some(false), None] {
+            let state = availability_with(&ClientError::NoPermission, || stranger);
             assert_eq!(state, DaemonAvailability::NeedsPrivilege);
         }
         let busy = availability_with(&ClientError::Refused, || Some(true));

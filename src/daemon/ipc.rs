@@ -79,8 +79,10 @@ pub enum IpcError {
     UntrustedServer { path: PathBuf, uid: u32 },
     #[error("the directory {0} is not safe for the IPC socket: its owner must be this user or root, and other users must not be able to write to it")]
     UnsafeSocketDirectory(PathBuf),
-    #[error("no permission to use {0}: only members of the group rustmin-vpn can control the VPN. After you add your user to the group, log out and in again")]
+    #[error("no permission to use {0}: only members of the group rustmin-vpn can control the VPN. Add your user with `sudo usermod -aG rustmin-vpn \"$USER\"`, then log out and in again")]
     AccessDenied(PathBuf),
+    #[error("no permission to use {0}: your user is already in the group rustmin-vpn, but this session started before and keeps the groups it had then. Log out and in again, or restart the computer. `id -nG` shows the groups of this session")]
+    SessionWithoutGroup(PathBuf),
     #[error("the service at {0} closed the connection: this user may not control the VPN, or too many programs use it")]
     Refused(PathBuf),
     #[error("another daemon already answers on {0}")]
@@ -742,6 +744,7 @@ const IPC_ACCESS_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs
 const IPC_ACCESS_CACHE_ENTRIES: usize = 64;
 const IPC_REJECTION_LOG_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
 const IPC_SERVICE_USER: &str = "rustmin-vpn";
+const IPC_SERVICE_GROUP: &str = "rustmin-vpn";
 pub const IPC_HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 pub const IPC_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 pub const IPC_GROUP_ENV: &str = "RUSTMIN_IPC_GROUP";
@@ -1281,6 +1284,23 @@ fn server_uid_is_trusted(server: u32, own: u32, service: impl FnOnce() -> Option
     server == 0 || server == own || service() == Some(server)
 }
 
+/// Which refusal to report. The kernel checks the groups of this process, which a session fixes at
+/// login, while `usermod` changes the account database at once. A member whose session is older
+/// must log in again; running `usermod` once more changes nothing.
+fn access_error(socket_path: &Path, in_service_group: bool) -> IpcError {
+    if in_service_group {
+        IpcError::SessionWithoutGroup(socket_path.to_path_buf())
+    } else {
+        IpcError::AccessDenied(socket_path.to_path_buf())
+    }
+}
+
+/// What the account database says, not what this session carries.
+fn own_user_in_service_group() -> bool {
+    let uid = unsafe { libc::geteuid() };
+    group_id(IPC_SERVICE_GROUP).is_some_and(|gid| user_in_group(uid, gid))
+}
+
 pub struct IpcClient {
     stream: UnixStream,
     server_handshake: IpcHandshake,
@@ -1294,7 +1314,7 @@ impl IpcClient {
                 .await
                 .map_err(|error| match error.kind() {
                     std::io::ErrorKind::PermissionDenied => {
-                        IpcError::AccessDenied(socket_path.to_path_buf())
+                        access_error(socket_path, own_user_in_service_group())
                     }
                     _ => IpcError::Io(error),
                 })?;
@@ -1654,6 +1674,24 @@ mod tests {
         };
         let bytes = without_link.serialize().unwrap();
         assert_eq!(IpcResponse::deserialize(&bytes).unwrap(), without_link);
+    }
+
+    #[test]
+    fn a_member_with_an_older_session_is_told_to_log_in_again() {
+        let path = Path::new("/run/rustmin-vpn/daemon.sock");
+
+        let stranger = access_error(path, false).to_string();
+        assert!(stranger.contains("usermod"), "{stranger}");
+        assert!(!stranger.contains("already in the group"), "{stranger}");
+
+        let member = access_error(path, true).to_string();
+        assert!(member.contains("already in the group"), "{member}");
+        // Running `usermod` again changes nothing for a user who is already a member.
+        assert!(!member.contains("usermod"), "{member}");
+        assert!(
+            member.to_lowercase().contains("log out and in again"),
+            "{member}"
+        );
     }
 
     #[test]

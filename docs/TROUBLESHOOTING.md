@@ -11,7 +11,9 @@ sudo journalctl -u rustmin-vpn.service -n 100
 ## The GUI cannot reach the daemon
 
 1. Look at the service: `systemctl status rustmin-vpn.service`. Start it if it is stopped.
-2. Check the group: `id "$USER"` must list `rustmin-vpn`. If it does not, follow [INSTALLATION.md](INSTALLATION.md#first-start). Then log out and in again: a session gets its groups when it starts. The command `id -nG` without a name shows the groups of the session.
+2. Check the group of this session: `id -nG` must list `rustmin-vpn`. If it does not, run `id -nG "$USER"`, which reads the account database instead.
+   - Neither lists it: follow [INSTALLATION.md](INSTALLATION.md#first-start).
+   - Only the one with the name lists it: your user is in the group, but this session started before and keeps the groups it had then. Log out and in again, or restart the computer. Running `usermod` once more changes nothing.
 3. Look at the daemon socket path in Settings, under Advanced. The normal path is `/run/rustmin-vpn/daemon.sock`. The variable `RUSTMIN_SOCKET` also changes it.
 
 If the GUI says that another process answers on the socket, it sent nothing to that process. Look for a wrong `RUSTMIN_SOCKET` or a second daemon.
