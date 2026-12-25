@@ -2,6 +2,12 @@
 
 This file lists the changes that matter to users.
 
+## Unreleased
+
+### Fixed
+
+- The GUI and `rustmin` reported "your user has no access to the VPN service" and asked again for `sudo usermod -aG rustmin-vpn "$USER"` even when the user was already in the group. A session keeps the groups it had when it started, so a user who was added while logged in has no access until the next login. Both now read the account database and tell a member to log out and in again instead.
+
 ## 1.0.0
 
 The first public version. The packages 0.1.0-1 to 0.1.0-37 were for development and were never published. The list says what changed between them, for those who used one.

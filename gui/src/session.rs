@@ -10,12 +10,16 @@ use crate::service_text::explain;
 
 pub const START_COMMAND: &str = "sudo systemctl start rustmin-vpn";
 pub const GROUP_COMMAND: &str = "sudo usermod -aG rustmin-vpn \"$USER\"";
+/// Shows the groups of the running session, which can be older than the account database.
+pub const GROUPS_COMMAND: &str = "id -nG";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SessionState {
     Loading,
     ServiceStopped,
     ServiceRefused,
+    /// The user is in the group `rustmin-vpn`, but this session started before and needs a new login.
+    SessionWithoutGroup,
     ServiceSilent,
     ServiceFaulty,
     ServiceUntrusted,
@@ -85,10 +89,11 @@ pub struct Session {
 }
 
 impl SessionState {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Loading,
         Self::ServiceStopped,
         Self::ServiceRefused,
+        Self::SessionWithoutGroup,
         Self::ServiceSilent,
         Self::ServiceFaulty,
         Self::ServiceUntrusted,
@@ -113,6 +118,7 @@ impl SessionState {
             DaemonAvailability::Loading => return Self::Loading,
             DaemonAvailability::NoDaemon => return Self::ServiceStopped,
             DaemonAvailability::NeedsPrivilege => return Self::ServiceRefused,
+            DaemonAvailability::NeedsNewSession => return Self::SessionWithoutGroup,
             DaemonAvailability::Unavailable => return Self::ServiceSilent,
             DaemonAvailability::Error => return Self::ServiceFaulty,
             DaemonAvailability::UntrustedServer => return Self::ServiceUntrusted,
@@ -144,6 +150,7 @@ impl SessionState {
             Self::Loading => VpnStatus::Loading,
             Self::ServiceStopped
             | Self::ServiceRefused
+            | Self::SessionWithoutGroup
             | Self::ServiceSilent
             | Self::ServiceFaulty
             | Self::ServiceUntrusted => VpnStatus::NoDaemon,
@@ -188,6 +195,7 @@ impl SessionState {
             | Self::Waiting
             | Self::StartFailed
             | Self::NotRegistered
+            | Self::SessionWithoutGroup
             | Self::ServiceSilent => Tone::Warning,
             Self::ServiceStopped
             | Self::ServiceRefused
@@ -203,6 +211,7 @@ impl SessionState {
             Self::Loading => ("Loading", "Carregando"),
             Self::ServiceStopped => ("Service stopped", "Serviço parado"),
             Self::ServiceRefused => ("No permission", "Sem permissão"),
+            Self::SessionWithoutGroup => ("Log in again", "Entre de novo"),
             Self::ServiceSilent => ("Service not answering", "Serviço sem resposta"),
             Self::ServiceFaulty => ("Service error", "Erro no serviço"),
             Self::ServiceUntrusted => ("Unknown service", "Serviço desconhecido"),
@@ -249,6 +258,7 @@ impl SessionState {
             Self::Loading => ("Loading", "Carregando"),
             Self::ServiceStopped
             | Self::ServiceRefused
+            | Self::SessionWithoutGroup
             | Self::ServiceSilent
             | Self::ServiceFaulty
             | Self::ServiceUntrusted => ("VPN service unavailable", "Serviço da VPN indisponível"),
@@ -279,6 +289,19 @@ impl SessionState {
                     "Só membros do grupo rustmin-vpn podem controlar a VPN. Adicione seu usuário com este comando, depois saia da sessão e entre de novo.",
                 ),
                 GROUP_COMMAND,
+            ),
+            Self::SessionWithoutGroup => (
+                pick(
+                    language,
+                    "Log out and in again to use the VPN",
+                    "Saia da sessão e entre de novo para usar a VPN",
+                ),
+                pick(
+                    language,
+                    "Your user is already in the group rustmin-vpn, but a session keeps the groups it had when it started. Log out and in again, or restart the computer. This command shows the groups of this session.",
+                    "Seu usuário já está no grupo rustmin-vpn, mas uma sessão mantém os grupos que tinha ao iniciar. Saia da sessão e entre de novo, ou reinicie o computador. Este comando mostra os grupos desta sessão.",
+                ),
+                GROUPS_COMMAND,
             ),
             Self::ServiceSilent => (
                 pick(

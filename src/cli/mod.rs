@@ -213,7 +213,12 @@ fn printable(name: &str) -> String {
 fn is_access_problem(error: &crate::Error) -> bool {
     matches!(
         error.downcast_ref::<IpcError>(),
-        Some(IpcError::UntrustedServer { .. } | IpcError::AccessDenied(_) | IpcError::Refused(_))
+        Some(
+            IpcError::UntrustedServer { .. }
+                | IpcError::AccessDenied(_)
+                | IpcError::SessionWithoutGroup(_)
+                | IpcError::Refused(_)
+        )
     )
 }
 

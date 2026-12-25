@@ -339,6 +339,7 @@ fn an_empty_list_says_why() {
     for availability in [
         DaemonAvailability::NoDaemon,
         DaemonAvailability::NeedsPrivilege,
+        DaemonAvailability::NeedsNewSession,
         DaemonAvailability::Unavailable,
         DaemonAvailability::Error,
         DaemonAvailability::UntrustedServer,

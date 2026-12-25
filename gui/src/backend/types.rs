@@ -5,6 +5,8 @@ pub enum DaemonAvailability {
     NoDaemon,
     UntrustedServer,
     NeedsPrivilege,
+    /// The user is in the control group, but this session started before and did not get it.
+    NeedsNewSession,
     Unavailable,
     Error,
 }
