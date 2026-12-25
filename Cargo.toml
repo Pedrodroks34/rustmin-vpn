@@ -21,7 +21,7 @@ socket2 = { version = "0.5", features = ["all"] }
 openssl = "0.10"
 libc = "0.2"
 
-crc = "2.0"
+crc = "3.4"
 
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
