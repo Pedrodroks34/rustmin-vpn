@@ -1,31 +1,29 @@
 use crate::Result;
 use std::fs::{File, OpenOptions};
-use std::net::Ipv4Addr;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
 use std::sync::Arc;
+use std::time::Duration;
 use thiserror::Error;
 use tokio::io::unix::AsyncFd;
+use tokio::io::Interest;
 use tokio::sync::mpsc;
 use tracing::info;
 
 const TUNSETIFF: u64 = 0x400454ca;
-const ETHERNET_TAM_MIN_QUADRO: usize = 60;
-const ETHERNET_TAM_MAX_QUADRO: usize = 1514;
-const ETHERNET_TAM_CABECALHO: usize = 14;
-const ETHERNET_TAM_ARP: usize = 28;
-const ETHERNET_TIPO_IPV4: u16 = 0x0800;
-const ETHERNET_TIPO_ARP: u16 = 0x0806;
-const ARP_OP_PEDIDO: u16 = 1;
-const ARP_OP_RESPOSTA: u16 = 2;
-const MAC_BROADCAST: [u8; 6] = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+pub(crate) const IDLE_READ_INTERVAL: Duration = Duration::from_secs(1);
+const ETHERNET_MAX_FRAME_LEN: usize = 1514;
+const ETHERNET_HEADER_LEN: usize = 14;
+const ARP_PAYLOAD_LEN: usize = 28;
+const ETHERTYPE_IPV4: u16 = 0x0800;
+const ETHERTYPE_ARP: u16 = 0x0806;
+const ARP_OP_REQUEST: u16 = 1;
+const ARP_OP_REPLY: u16 = 2;
 const MAC_ZERO: [u8; 6] = [0; 6];
 const IP_BROADCAST: [u8; 4] = [255, 255, 255, 255];
-const IP_REDE_BROADCAST: [u8; 4] = [26, 255, 255, 255];
-const PREFIXO_REDE: u8 = 8;
-const MAX_VIZINHOS: usize = 1024;
-const MAX_LOCAIS: usize = 16;
-const INSISTENCIA: u8 = 16;
+const IP_NETWORK_BROADCAST: [u8; 4] = [26, 255, 255, 255];
+const MAX_NEIGHBORS: usize = 1024;
+const MAX_LOCAL_REPLIES: usize = 16;
 
 type IfReq = libc::ifreq;
 
@@ -33,8 +31,8 @@ type IfReq = libc::ifreq;
 pub struct Mac(pub [u8; 6]);
 
 impl Mac {
-    pub fn do_vip(vip: [u8; 4]) -> Self {
-        Self([0x02, 0x1a, 0x1a, vip[1], vip[2], vip[3]])
+    pub fn from_vip(vip: [u8; 4]) -> Self {
+        Self([0x02, 0x1a, vip[0], vip[1], vip[2], vip[3]])
     }
 
     pub fn is_multicast(&self) -> bool {
@@ -50,315 +48,325 @@ impl Ip4 {
         Self(IP_BROADCAST)
     }
 
-    pub fn na_rede(&self, outro: &Ip4) -> bool {
-        self.0[0] == 26 && outro.0[0] == 26
+    pub fn same_network(&self, other: &Ip4) -> bool {
+        self.0[0] == 26 && other.0[0] == 26
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct TapConfig {
-    pub nome: String,
+    pub name: String,
     pub vip: [u8; 4],
     pub mac: Option<[u8; 6]>,
     pub ipv6: Option<[u8; 16]>,
-    pub ipv6_prefixo: u8,
-    pub rotas_grupo: bool,
-    pub anexar_existente: bool,
+    pub ipv6_prefix_len: u8,
+    pub group_routes: bool,
+    pub attach_existing: bool,
 }
 
 impl Default for TapConfig {
     fn default() -> Self {
         Self {
-            nome: "radminvpn0".to_string(),
+            name: "radminvpn0".to_string(),
             vip: [26, 0, 0, 1],
             mac: None,
             ipv6: None,
-            ipv6_prefixo: 128,
-            rotas_grupo: false,
-            anexar_existente: false,
+            ipv6_prefix_len: 128,
+            group_routes: false,
+            attach_existing: false,
         }
     }
 }
 
-pub fn nome_valido(nome: &str) -> bool {
-    if nome.is_empty() || nome.len() >= 16 {
+pub fn is_valid_name(name: &str) -> bool {
+    if name.is_empty() || name.len() >= 16 {
         return false;
     }
-    if nome == "." || nome == ".." {
+    if name == "." || name == ".." {
         return false;
     }
-    nome.bytes()
+    name.bytes()
         .all(|c| c > 0x20 && c < 0x7f && c != b'/' && c != b':')
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ArpOp {
-    Pedido = 1,
-    Resposta = 2,
+    Request = 1,
+    Reply = 2,
 }
 
 #[derive(Debug, Clone)]
 pub struct ArpPacket {
-    pub mac_remetente: Mac,
-    pub ip_remetente: Ip4,
-    pub mac_alvo: Mac,
-    pub ip_alvo: Ip4,
+    pub sender_mac: Mac,
+    pub sender_ip: Ip4,
+    pub target_mac: Mac,
+    pub target_ip: Ip4,
     pub op: ArpOp,
 }
 
-fn ler_arp(quadro: &[u8]) -> Option<ArpPacket> {
-    if quadro.len() < ETHERNET_TAM_CABECALHO + ETHERNET_TAM_ARP {
+fn parse_arp(frame: &[u8]) -> Option<ArpPacket> {
+    if frame.len() < ETHERNET_HEADER_LEN + ARP_PAYLOAD_LEN {
         return None;
     }
-    let ethertype = u16::from_be_bytes([quadro[12], quadro[13]]);
-    if ethertype != ETHERNET_TIPO_ARP {
+    let ethertype = u16::from_be_bytes([frame[12], frame[13]]);
+    if ethertype != ETHERTYPE_ARP {
         return None;
     }
-    let arp = &quadro[ETHERNET_TAM_CABECALHO..][..ETHERNET_TAM_ARP];
+    let arp = &frame[ETHERNET_HEADER_LEN..][..ARP_PAYLOAD_LEN];
     let op = u16::from_be_bytes([arp[6], arp[7]]);
     Some(ArpPacket {
-        mac_remetente: Mac(arp[8..14].try_into().ok()?),
-        ip_remetente: Ip4(arp[14..18].try_into().ok()?),
-        mac_alvo: Mac(arp[18..24].try_into().ok()?),
-        ip_alvo: Ip4(arp[24..28].try_into().ok()?),
+        sender_mac: Mac(arp[8..14].try_into().ok()?),
+        sender_ip: Ip4(arp[14..18].try_into().ok()?),
+        target_mac: Mac(arp[18..24].try_into().ok()?),
+        target_ip: Ip4(arp[24..28].try_into().ok()?),
         op: match op {
-            1 => ArpOp::Pedido,
-            2 => ArpOp::Resposta,
+            1 => ArpOp::Request,
+            2 => ArpOp::Reply,
             _ => return None,
         },
     })
 }
 
-fn arp_pedido(eu: Mac, vip: Ip4, alvo_ip: Ip4) -> [u8; ETHERNET_TAM_ARP] {
-    let mut p = [0u8; ETHERNET_TAM_ARP];
+fn arp_request(own_mac: Mac, vip: Ip4, target_ip_addr: Ip4) -> [u8; ARP_PAYLOAD_LEN] {
+    let mut p = [0u8; ARP_PAYLOAD_LEN];
     p[0..2].copy_from_slice(&0u16.to_be_bytes());
-    p[2..4].copy_from_slice(&ETHERNET_TIPO_IPV4.to_be_bytes());
+    p[2..4].copy_from_slice(&ETHERTYPE_IPV4.to_be_bytes());
     p[4] = 6;
     p[5] = 4;
-    p[6..8].copy_from_slice(&ARP_OP_PEDIDO.to_be_bytes());
-    p[8..14].copy_from_slice(&eu.0);
+    p[6..8].copy_from_slice(&ARP_OP_REQUEST.to_be_bytes());
+    p[8..14].copy_from_slice(&own_mac.0);
     p[14..18].copy_from_slice(&vip.0);
     p[18..24].copy_from_slice(&MAC_ZERO);
-    p[24..28].copy_from_slice(&alvo_ip.0);
+    p[24..28].copy_from_slice(&target_ip_addr.0);
     p
 }
 
-fn arp_resposta(eu: Mac, vip: Ip4, alvo_mac: Mac, alvo_ip: Ip4) -> [u8; ETHERNET_TAM_ARP] {
-    let mut p = [0u8; ETHERNET_TAM_ARP];
+fn arp_reply(
+    own_mac: Mac,
+    vip: Ip4,
+    target_mac_addr: Mac,
+    target_ip_addr: Ip4,
+) -> [u8; ARP_PAYLOAD_LEN] {
+    let mut p = [0u8; ARP_PAYLOAD_LEN];
     p[0..2].copy_from_slice(&0u16.to_be_bytes());
-    p[2..4].copy_from_slice(&ETHERNET_TIPO_IPV4.to_be_bytes());
+    p[2..4].copy_from_slice(&ETHERTYPE_IPV4.to_be_bytes());
     p[4] = 6;
     p[5] = 4;
-    p[6..8].copy_from_slice(&ARP_OP_RESPOSTA.to_be_bytes());
-    p[8..14].copy_from_slice(&eu.0);
+    p[6..8].copy_from_slice(&ARP_OP_REPLY.to_be_bytes());
+    p[8..14].copy_from_slice(&own_mac.0);
     p[14..18].copy_from_slice(&vip.0);
-    p[18..24].copy_from_slice(&alvo_mac.0);
-    p[24..28].copy_from_slice(&alvo_ip.0);
+    p[18..24].copy_from_slice(&target_mac_addr.0);
+    p[24..28].copy_from_slice(&target_ip_addr.0);
     p
 }
 
-fn montar_cabecalho_ethernet(out: &mut [u8], dst: Mac, src: Mac, tipo: u16) {
+fn write_ethernet_header(out: &mut [u8], dst: Mac, src: Mac, ethertype: u16) {
     out[0..6].copy_from_slice(&dst.0);
     out[6..12].copy_from_slice(&src.0);
-    out[12..14].copy_from_slice(&tipo.to_be_bytes());
+    out[12..14].copy_from_slice(&ethertype.to_be_bytes());
 }
 
-fn destino_ethernet(quadro: &[u8]) -> Option<Mac> {
-    if quadro.len() < 6 {
+fn ethernet_destination(frame: &[u8]) -> Option<Mac> {
+    if frame.len() < 6 {
         return None;
     }
-    Some(Mac(quadro[0..6].try_into().ok()?))
+    Some(Mac(frame[0..6].try_into().ok()?))
 }
 
-fn origem_ethernet(quadro: &[u8]) -> Option<Mac> {
-    if quadro.len() < 12 {
+fn ethernet_source(frame: &[u8]) -> Option<Mac> {
+    if frame.len() < 12 {
         return None;
     }
-    Some(Mac(quadro[6..12].try_into().ok()?))
+    Some(Mac(frame[6..12].try_into().ok()?))
 }
 
-fn ipv4_do_quadro(quadro: &[u8]) -> Option<(Ip4, Ip4, &[u8])> {
-    if quadro.len() < ETHERNET_TAM_CABECALHO + 20 {
+fn ipv4_from_frame(frame: &[u8]) -> Option<(Ip4, Ip4, &[u8])> {
+    if frame.len() < ETHERNET_HEADER_LEN + 20 {
         return None;
     }
-    let ethertype = u16::from_be_bytes([quadro[12], quadro[13]]);
-    if ethertype != ETHERNET_TIPO_IPV4 {
+    let ethertype = u16::from_be_bytes([frame[12], frame[13]]);
+    if ethertype != ETHERTYPE_IPV4 {
         return None;
     }
-    let ip = &quadro[ETHERNET_TAM_CABECALHO..];
-    let origem = Ip4(ip[12..16].try_into().ok()?);
-    let destino = Ip4(ip[16..20].try_into().ok()?);
-    let cabecalho_len = (ip[0] & 0x0f) as usize * 4;
-    let dados = &ip[cabecalho_len..];
-    Some((origem, destino, dados))
+    let ip = &frame[ETHERNET_HEADER_LEN..];
+    let source = Ip4(ip[12..16].try_into().ok()?);
+    let destination = Ip4(ip[16..20].try_into().ok()?);
+    let header_len = (ip[0] & 0x0f) as usize * 4;
+    if header_len < 20 {
+        return None;
+    }
+    let payload = ip.get(header_len..)?;
+    Some((source, destination, payload))
 }
 
-fn mac_de_grupo(destino: Ip4) -> Option<Mac> {
-    if destino.0[0] < 224 || destino.0[0] > 239 {
+fn multicast_mac(destination: Ip4) -> Option<Mac> {
+    if destination.0[0] < 224 || destination.0[0] > 239 {
         return None;
     }
     Some(Mac([
         0x01,
         0x00,
         0x5e,
-        destino.0[1] & 0x7f,
-        destino.0[2],
-        destino.0[3],
+        destination.0[1] & 0x7f,
+        destination.0[2],
+        destination.0[3],
     ]))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Vizinho {
+pub struct Neighbor {
     pub ip: Ip4,
     pub mac: Option<Mac>,
-    pub espera: u8,
+    pub wait: u8,
 }
 
-impl Default for Vizinho {
+impl Default for Neighbor {
     fn default() -> Self {
         Self {
             ip: Ip4([0, 0, 0, 0]),
             mac: None,
-            espera: 0,
+            wait: 0,
         }
     }
 }
 
-/// Ponte entre quadros Ethernet do motor e pacotes IP de uma interface camada 3.
-pub struct Ponte {
-    pub eu: Mac,
+/// Bridges Ethernet frames from the engine to IP packets of a layer-3 interface.
+pub struct L3Bridge {
+    pub own_mac: Mac,
     pub vip: Ip4,
-    pub vizinhos: [Vizinho; MAX_VIZINHOS],
-    pub locais: [[u8; ETHERNET_TAM_ARP]; MAX_LOCAIS],
-    pub primeiro: usize,
-    pub n_locais: usize,
+    pub neighbors: [Neighbor; MAX_NEIGHBORS],
+    pub local_replies: [[u8; ARP_PAYLOAD_LEN]; MAX_LOCAL_REPLIES],
+    pub first_local: usize,
+    pub local_count: usize,
 }
 
-impl Ponte {
-    pub fn init(eu: Mac, vip: Ip4) -> Self {
+impl L3Bridge {
+    pub fn init(own_mac: Mac, vip: Ip4) -> Self {
         Self {
-            eu,
+            own_mac,
             vip,
-            vizinhos: core::array::from_fn(|_| Vizinho::default()),
-            locais: [[0; ETHERNET_TAM_ARP]; MAX_LOCAIS],
-            primeiro: 0,
-            n_locais: 0,
+            neighbors: core::array::from_fn(|_| Neighbor::default()),
+            local_replies: [[0; ARP_PAYLOAD_LEN]; MAX_LOCAL_REPLIES],
+            first_local: 0,
+            local_count: 0,
         }
     }
 
-    pub fn de_ip(&mut self, pacote: &[u8], out: &mut [u8]) -> Option<usize> {
-        if pacote.len() < 20 {
+    pub fn from_ip(&mut self, packet: &[u8], out: &mut [u8]) -> Option<usize> {
+        if packet.len() < 20 {
             return None;
         }
-        let (_, dst, dados) = ipv4_do_quadro(pacote)?;
-        let total = pacote.len();
-        if total > ETHERNET_TAM_MAX_QUADRO - ETHERNET_TAM_CABECALHO
-            || out.len() < ETHERNET_TAM_CABECALHO + total
+        let (_, dst, _payload) = ipv4_from_frame(packet)?;
+        let total = packet.len();
+        if total > ETHERNET_MAX_FRAME_LEN - ETHERNET_HEADER_LEN
+            || out.len() < ETHERNET_HEADER_LEN + total
         {
             return None;
         }
-        let mac_dst = mac_de_grupo(dst).or_else(|| self.resolver(dst))?;
-        montar_cabecalho_ethernet(out, mac_dst, self.eu, ETHERNET_TIPO_IPV4);
-        out[ETHERNET_TAM_CABECALHO..][..total].copy_from_slice(pacote);
-        Some(ETHERNET_TAM_CABECALHO + total)
+        let dst_mac = multicast_mac(dst).or_else(|| self.resolve(dst))?;
+        write_ethernet_header(out, dst_mac, self.own_mac, ETHERTYPE_IPV4);
+        out[ETHERNET_HEADER_LEN..][..total].copy_from_slice(packet);
+        Some(ETHERNET_HEADER_LEN + total)
     }
 
-    pub fn para_ip<'a>(&mut self, quadro: &'a [u8]) -> Option<&'a [u8]> {
-        if quadro.len() > ETHERNET_TAM_MAX_QUADRO {
+    pub fn to_ip<'a>(&mut self, frame: &'a [u8]) -> Option<&'a [u8]> {
+        if frame.len() > ETHERNET_MAX_FRAME_LEN {
             return None;
         }
-        if let Some(arp) = ler_arp(quadro) {
-            self.aprender(arp.ip_remetente, arp.mac_remetente);
-            if arp.op == ArpOp::Pedido && arp.ip_alvo == self.eu_ip() {
-                self.enfileirar(arp_resposta(
-                    self.eu,
+        if let Some(arp) = parse_arp(frame) {
+            self.learn(arp.sender_ip, arp.sender_mac);
+            if arp.op == ArpOp::Request && arp.target_ip == self.own_ip() {
+                self.enqueue_local(arp_reply(
+                    self.own_mac,
                     self.vip,
-                    arp.mac_remetente,
-                    arp.ip_remetente,
+                    arp.sender_mac,
+                    arp.sender_ip,
                 ));
             }
             return None;
         }
-        let dst = destino_ethernet(quadro)?;
-        if dst != self.eu && !dst.is_multicast() {
+        let dst = ethernet_destination(frame)?;
+        if dst != self.own_mac && !dst.is_multicast() {
             return None;
         }
-        let (origem, _, dados) = ipv4_do_quadro(quadro)?;
-        self.aprender(origem, origem_ethernet(quadro)?);
-        Some(dados)
+        let (source, _, payload) = ipv4_from_frame(frame)?;
+        self.learn(source, ethernet_source(frame)?);
+        Some(payload)
     }
 
-    pub fn proximo_local(&mut self, out: &mut [u8]) -> Option<usize> {
-        if self.n_locais == 0 || out.len() < ETHERNET_TAM_ARP {
+    pub fn next_local(&mut self, out: &mut [u8]) -> Option<usize> {
+        if self.local_count == 0 || out.len() < ARP_PAYLOAD_LEN {
             return None;
         }
-        out[..ETHERNET_TAM_ARP].copy_from_slice(&self.locais[self.primeiro]);
-        self.primeiro = (self.primeiro + 1) % MAX_LOCAIS;
-        self.n_locais -= 1;
-        Some(ETHERNET_TAM_ARP)
+        out[..ARP_PAYLOAD_LEN].copy_from_slice(&self.local_replies[self.first_local]);
+        self.first_local = (self.first_local + 1) % MAX_LOCAL_REPLIES;
+        self.local_count -= 1;
+        Some(ARP_PAYLOAD_LEN)
     }
 
-    pub fn tem_local(&self) -> bool {
-        self.n_locais != 0
+    pub fn has_local(&self) -> bool {
+        self.local_count != 0
     }
 
-    fn eu_ip(&self) -> Ip4 {
+    fn own_ip(&self) -> Ip4 {
         self.vip
     }
 
-    fn enfileirar(&mut self, quadro: [u8; ETHERNET_TAM_ARP]) {
-        if self.n_locais == MAX_LOCAIS {
+    fn enqueue_local(&mut self, frame: [u8; ARP_PAYLOAD_LEN]) {
+        if self.local_count == MAX_LOCAL_REPLIES {
             return;
         }
-        self.locais[(self.primeiro + self.n_locais) % MAX_LOCAIS] = quadro;
-        self.n_locais += 1;
+        self.local_replies[(self.first_local + self.local_count) % MAX_LOCAL_REPLIES] = frame;
+        self.local_count += 1;
     }
 
-    fn aprender(&mut self, ip: Ip4, mac: Mac) {
-        if !ip.na_rede(&ip) || ip == self.eu_ip() || ip == Ip4(IP_REDE_BROADCAST) {
+    fn learn(&mut self, ip: Ip4, mac: Mac) {
+        if !ip.same_network(&ip) || ip == self.own_ip() || ip == Ip4(IP_NETWORK_BROADCAST) {
             return;
         }
         if mac.is_multicast() || mac == Mac(MAC_ZERO) {
             return;
         }
-        self.vaga_mut(ip).mac = Some(mac);
+        self.slot_mut(ip).mac = Some(mac);
     }
 
-    fn resolver(&mut self, ip: Ip4) -> Option<Mac> {
-        if !ip.na_rede(&ip) || ip == self.eu_ip() {
+    fn resolve(&mut self, ip: Ip4) -> Option<Mac> {
+        if !ip.same_network(&ip) || ip == self.own_ip() {
             return None;
         }
-        let idx = self.vaga_index(ip);
-        let v = &self.vizinhos[idx];
+        let idx = self.slot_index(ip);
+        let v = &self.neighbors[idx];
         if v.ip == ip {
             return v.mac;
         }
-        self.vizinhos[idx].ip = ip;
-        let v = &self.vizinhos[idx];
-        if v.espera == 0 {
-            self.enfileirar(arp_pedido(self.eu, self.vip, ip));
+        self.neighbors[idx].ip = ip;
+        let v = &self.neighbors[idx];
+        if v.wait == 0 {
+            self.enqueue_local(arp_request(self.own_mac, self.vip, ip));
         }
         None
     }
 
-    fn vaga_mut(&mut self, ip: Ip4) -> &mut Vizinho {
-        let h = ((u32::from_be_bytes(ip.0).wrapping_mul(0x9e3779b1)) >> 22) as usize % MAX_VIZINHOS;
+    fn slot_mut(&mut self, ip: Ip4) -> &mut Neighbor {
+        let h =
+            ((u32::from_be_bytes(ip.0).wrapping_mul(0x9e3779b1)) >> 22) as usize % MAX_NEIGHBORS;
         for i in 0..8 {
-            let idx = (h + i) % MAX_VIZINHOS;
-            let v = &self.vizinhos[idx];
+            let idx = (h + i) % MAX_NEIGHBORS;
+            let v = &self.neighbors[idx];
             if v.ip == ip || v.ip == Ip4([0, 0, 0, 0]) {
-                return &mut self.vizinhos[idx];
+                return &mut self.neighbors[idx];
             }
         }
-        &mut self.vizinhos[h]
+        &mut self.neighbors[h]
     }
 
-    fn vaga_index(&self, ip: Ip4) -> usize {
-        let h = ((u32::from_be_bytes(ip.0).wrapping_mul(0x9e3779b1)) >> 22) as usize % MAX_VIZINHOS;
+    fn slot_index(&self, ip: Ip4) -> usize {
+        let h =
+            ((u32::from_be_bytes(ip.0).wrapping_mul(0x9e3779b1)) >> 22) as usize % MAX_NEIGHBORS;
         for i in 0..8 {
-            let idx = (h + i) % MAX_VIZINHOS;
-            let v = &self.vizinhos[idx];
+            let idx = (h + i) % MAX_NEIGHBORS;
+            let v = &self.neighbors[idx];
             if v.ip == ip || v.ip == Ip4([0, 0, 0, 0]) {
                 return idx;
             }
@@ -369,15 +377,17 @@ impl Ponte {
 
 #[derive(Debug, Error)]
 pub enum TapError {
-    #[error("permissão insuficiente para criar/acessar a interface TAP: requer sudo ou a capability CAP_NET_ADMIN (detalhes: {0})")]
+    #[error(
+        "no permission for the TAP interface: root or the capability CAP_NET_ADMIN is needed ({0})"
+    )]
     PermissionDenied(String),
-    #[error("arquivo do dispositivo /dev/net/tun não encontrado no sistema: {0}")]
+    #[error("the device file /dev/net/tun was not found: {0}")]
     DeviceNotFound(String),
-    #[error("falha na chamada ioctl TUNSETIFF: {0}")]
+    #[error("the ioctl TUNSETIFF failed: {0}")]
     IoctlFailed(String),
-    #[error("erro de E/S no dispositivo TAP: {0}")]
+    #[error("I/O error on the TAP interface: {0}")]
     Io(#[from] std::io::Error),
-    #[error("canal de TAP mock desconectado")]
+    #[error("the simulated interface is disconnected")]
     MockDisconnected,
 }
 
@@ -387,6 +397,38 @@ pub struct LinuxTap {
 }
 
 impl LinuxTap {
+    pub fn inherited(fd: i32) -> Result<Self> {
+        use std::os::fd::FromRawFd;
+        anyhow::ensure!(fd >= 3, "invalid TAP descriptor");
+        let dup_fd = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
+        if dup_fd < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let file = unsafe { File::from_raw_fd(dup_fd) };
+        let mut ifr: IfReq = unsafe { std::mem::zeroed() };
+        if unsafe { libc::ioctl(dup_fd, libc::TUNGETIFF, &mut ifr) } < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let flags = unsafe { ifr.ifr_ifru.ifru_flags } as u16 as i32;
+        let required = libc::IFF_TAP | libc::IFF_NO_PI;
+        anyhow::ensure!(
+            flags & (required | libc::IFF_VNET_HDR) == required,
+            "expected a TAP interface without PI or VNET headers"
+        );
+        let mode = unsafe { libc::fcntl(dup_fd, libc::F_GETFL) };
+        anyhow::ensure!(
+            mode >= 0 && mode & libc::O_NONBLOCK != 0,
+            "the TAP descriptor needs O_NONBLOCK"
+        );
+        let name = unsafe { std::ffi::CStr::from_ptr(ifr.ifr_name.as_ptr()) }
+            .to_str()?
+            .to_owned();
+        Ok(Self {
+            name,
+            async_fd: unsafe { AsyncFd::register(file) }?,
+        })
+    }
+
     pub fn open(dev_name: &str) -> std::result::Result<Self, TapError> {
         let file = OpenOptions::new()
             .read(true)
@@ -412,7 +454,7 @@ impl LinuxTap {
             ifr.ifr_name[i] = b as libc::c_char;
         }
 
-        let res = unsafe { libc::ioctl(fd, TUNSETIFF as _, &ifr) };
+        let res = unsafe { libc::ioctl(fd, TUNSETIFF as _, &mut ifr) };
         if res < 0 {
             let last_err = std::io::Error::last_os_error();
             if last_err.raw_os_error() == Some(libc::EPERM)
@@ -429,7 +471,7 @@ impl LinuxTap {
                 .into_owned()
         };
 
-        info!("Interface TAP Linux criada com sucesso: {}", assigned_name);
+        info!("Linux TAP interface created: {}", assigned_name);
 
         let async_fd = unsafe { AsyncFd::register(file) }
             .map_err(|e| TapError::Io(std::io::Error::other(e.to_string())))?;
@@ -444,15 +486,22 @@ impl LinuxTap {
     }
 
     pub async fn read_frame(&self, buf: &mut [u8]) -> std::result::Result<usize, TapError> {
+        // A deleted interface raises EPOLLERR alone, and `readable()` does not wake for it.
+        let interest = Interest::READABLE | Interest::ERROR;
         loop {
-            let mut guard = self.async_fd.readable().await?;
+            // The kernel wakes the reader just before it detaches a deleted interface. A read in
+            // between finds nothing and no event follows, so an idle reader also looks by itself.
+            let ready = tokio::time::timeout(IDLE_READ_INTERVAL, self.async_fd.ready(interest));
+            let guard = ready.await.ok().transpose()?;
             let fd = self.async_fd.get_ref().as_raw_fd();
             let ret = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
 
             if ret < 0 {
                 let err = std::io::Error::last_os_error();
                 if err.kind() == std::io::ErrorKind::WouldBlock {
-                    guard.clear_ready();
+                    if let Some(mut guard) = guard {
+                        guard.clear_ready();
+                    }
                     continue;
                 }
                 return Err(TapError::Io(err));
@@ -579,6 +628,24 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn a_lost_event_does_not_stop_the_reader() {
+        let (socket, sender) = std::os::unix::net::UnixDatagram::pair().unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let file = File::from(std::os::fd::OwnedFd::from(socket));
+        let tap = LinuxTap {
+            name: "lost-event".to_string(),
+            // SAFETY: `tap` owns the descriptor and keeps it open for as long as it is registered.
+            async_fd: unsafe { AsyncFd::register(file) }.unwrap(),
+        };
+        sender.send(b"frame").unwrap();
+        // The event is used up, as when the reader looks too early.
+        tap.async_fd.readable().await.unwrap().clear_ready();
+        let mut buf = [0u8; 64];
+        let read = tokio::time::timeout(3 * IDLE_READ_INTERVAL, tap.read_frame(&mut buf)).await;
+        assert_eq!(read.expect("the reader must look again").unwrap(), 5);
+    }
+
+    #[tokio::test]
     async fn test_mock_tap_read_write() {
         let (tap, endpoint) = MockTap::new();
 
@@ -600,105 +667,133 @@ mod tests {
     }
 
     #[test]
-    fn test_nome_valido() {
-        assert!(nome_valido("radminvpn0"));
-        assert!(nome_valido("larper%d"));
-        assert!(nome_valido("a"));
-        assert!(nome_valido("123456789012345"));
-        assert!(!nome_valido(""));
-        assert!(!nome_valido("1234567890123456"));
-        assert!(!nome_valido("radmin vpn"));
-        assert!(!nome_valido("radmin/vpn"));
-        assert!(!nome_valido("radmin:0"));
-        assert!(!nome_valido("."));
-        assert!(!nome_valido(".."));
+    fn ipv4_header_longer_than_the_frame_is_rejected() {
+        let own = Mac([2, 0, 0, 0, 0, 1]);
+        let mut bridge = L3Bridge::init(own, Ip4([26, 0, 0, 1]));
+        for version_ihl in [0x4f, 0x40] {
+            let mut frame = [0u8; ETHERNET_HEADER_LEN + 20];
+            frame[..6].copy_from_slice(&own.0);
+            frame[12..14].copy_from_slice(&ETHERTYPE_IPV4.to_be_bytes());
+            frame[ETHERNET_HEADER_LEN] = version_ihl;
+            assert!(bridge.to_ip(&frame).is_none());
+        }
     }
 
     #[test]
-    fn test_mac_do_vip() {
-        let mac = Mac::do_vip([26, 10, 20, 30]);
+    fn test_is_valid_name() {
+        assert!(is_valid_name("radminvpn0"));
+        assert!(is_valid_name("tap%d"));
+        assert!(is_valid_name("a"));
+        assert!(is_valid_name("123456789012345"));
+        assert!(!is_valid_name(""));
+        assert!(!is_valid_name("1234567890123456"));
+        assert!(!is_valid_name("radmin vpn"));
+        assert!(!is_valid_name("radmin/vpn"));
+        assert!(!is_valid_name("radmin:0"));
+        assert!(!is_valid_name("."));
+        assert!(!is_valid_name(".."));
+    }
+
+    #[test]
+    fn test_mac_from_vip() {
+        let mac = Mac::from_vip([26, 10, 20, 30]);
         assert_eq!(mac.0, [0x02, 0x1a, 0x1a, 0x0a, 0x14, 0x1e]);
     }
 
     #[test]
-    fn test_ponte_responde_arp_e_aprende_vizinhos() {
-        let eu = Mac::do_vip([26, 40, 50, 60]);
-        let ip_remetente = Ip4([26, 10, 20, 30]);
-        let mac_remetente = Mac::do_vip([26, 10, 20, 30]);
-
-        let arp_payload = arp_pedido(mac_remetente, ip_remetente, Ip4([26, 40, 50, 60]));
-        let resposta_esperada =
-            arp_resposta(eu, Ip4([26, 40, 50, 60]), mac_remetente, ip_remetente);
-
-        let mut quadro = [0u8; ETHERNET_TAM_MAX_QUADRO];
-        montar_cabecalho_ethernet(
-            &mut quadro,
-            Mac(MAC_BROADCAST),
-            mac_remetente,
-            ETHERNET_TIPO_ARP,
-        );
-        quadro[ETHERNET_TAM_CABECALHO..][..ETHERNET_TAM_ARP].copy_from_slice(&arp_payload);
-        let total = ETHERNET_TAM_CABECALHO + ETHERNET_TAM_ARP;
-
-        let mut ponte = Ponte::init(eu, Ip4([26, 40, 50, 60]));
-        let mut out = [0u8; ETHERNET_TAM_MAX_QUADRO];
-
-        let resultado = ponte.para_ip(&quadro[..total]);
-        assert!(resultado.is_none());
-        let n = ponte.proximo_local(&mut out).unwrap();
-        assert_eq!(n, ETHERNET_TAM_ARP);
-
-        let mut resposta_frame = [0u8; ETHERNET_TAM_MAX_QUADRO];
-        montar_cabecalho_ethernet(&mut resposta_frame, mac_remetente, eu, ETHERNET_TIPO_ARP);
-        resposta_frame[ETHERNET_TAM_CABECALHO..][..ETHERNET_TAM_ARP]
-            .copy_from_slice(&resposta_esperada);
-        let resposta_total = ETHERNET_TAM_CABECALHO + ETHERNET_TAM_ARP;
+    fn test_mac_from_vip_matches_peer_channel() {
+        let vip = [26, 10, 20, 30];
         assert_eq!(
-            &out[..n],
-            &resposta_frame[ETHERNET_TAM_CABECALHO..][..ETHERNET_TAM_ARP]
+            Mac::from_vip(vip).0,
+            crate::peer::channel::mac_for_vip(vip),
+            "the bridge and the peer channel must derive the same MAC from the VIP"
         );
-        assert!(!ponte.tem_local());
     }
 
     #[test]
-    fn test_ponte_pacote_ip_para_maquina_aprende_mac() {
-        let eu = Mac::do_vip([26, 40, 50, 60]);
-        let mac_origem = Mac::do_vip([26, 10, 20, 30]);
+    fn test_mac_from_vip_keeps_all_octets() {
+        for vip in [[26u8, 1, 2, 3], [26, 99, 200, 1], [26, 0, 0, 250]] {
+            assert_eq!(Mac::from_vip(vip).0[2..], vip, "vip {vip:?} lost");
+        }
+    }
 
-        let mut quadro = [0u8; ETHERNET_TAM_MAX_QUADRO];
-        montar_cabecalho_ethernet(&mut quadro, eu, mac_origem, ETHERNET_TIPO_IPV4);
-        let pacote_ip = b"HTTP/1.1 200 OK";
+    #[test]
+    fn test_bridge_answers_arp_and_learns_neighbors() {
+        let own_mac = Mac::from_vip([26, 40, 50, 60]);
+        let sender_ip_addr = Ip4([26, 10, 20, 30]);
+        let sender_mac_addr = Mac::from_vip([26, 10, 20, 30]);
+
+        let arp_payload = arp_request(sender_mac_addr, sender_ip_addr, Ip4([26, 40, 50, 60]));
+        let expected_reply = arp_reply(
+            own_mac,
+            Ip4([26, 40, 50, 60]),
+            sender_mac_addr,
+            sender_ip_addr,
+        );
+
+        let mut frame = [0u8; ETHERNET_MAX_FRAME_LEN];
+        write_ethernet_header(&mut frame, Mac([0xff; 6]), sender_mac_addr, ETHERTYPE_ARP);
+        frame[ETHERNET_HEADER_LEN..][..ARP_PAYLOAD_LEN].copy_from_slice(&arp_payload);
+        let total = ETHERNET_HEADER_LEN + ARP_PAYLOAD_LEN;
+
+        let mut bridge = L3Bridge::init(own_mac, Ip4([26, 40, 50, 60]));
+        let mut out = [0u8; ETHERNET_MAX_FRAME_LEN];
+
+        let result = bridge.to_ip(&frame[..total]);
+        assert!(result.is_none());
+        let n = bridge.next_local(&mut out).unwrap();
+        assert_eq!(n, ARP_PAYLOAD_LEN);
+
+        let mut reply_frame = [0u8; ETHERNET_MAX_FRAME_LEN];
+        write_ethernet_header(&mut reply_frame, sender_mac_addr, own_mac, ETHERTYPE_ARP);
+        reply_frame[ETHERNET_HEADER_LEN..][..ARP_PAYLOAD_LEN].copy_from_slice(&expected_reply);
+        let _reply_total = ETHERNET_HEADER_LEN + ARP_PAYLOAD_LEN;
+        assert_eq!(
+            &out[..n],
+            &reply_frame[ETHERNET_HEADER_LEN..][..ARP_PAYLOAD_LEN]
+        );
+        assert!(!bridge.has_local());
+    }
+
+    #[test]
+    fn test_bridge_ip_packet_for_host_learns_mac() {
+        let own_mac = Mac::from_vip([26, 40, 50, 60]);
+        let source_mac = Mac::from_vip([26, 10, 20, 30]);
+
+        let mut frame = [0u8; ETHERNET_MAX_FRAME_LEN];
+        write_ethernet_header(&mut frame, own_mac, source_mac, ETHERTYPE_IPV4);
+        let ip_packet = b"HTTP/1.1 200 OK";
         let ip_header = [
             0x45, 0x00, 0x00, 0x1c, 0x00, 0x01, 0x00, 0x00, 0x40, 0x01, 0x00, 0x00, 26, 10, 20, 30,
             26, 40, 50, 60,
         ];
-        let mut corpo = [0u8; 35];
-        corpo[..20].copy_from_slice(&ip_header);
-        corpo[20..].copy_from_slice(pacote_ip);
-        let total = ETHERNET_TAM_CABECALHO + corpo.len();
-        quadro[ETHERNET_TAM_CABECALHO..][..corpo.len()].copy_from_slice(&corpo);
+        let mut body = [0u8; 35];
+        body[..20].copy_from_slice(&ip_header);
+        body[20..].copy_from_slice(ip_packet);
+        let total = ETHERNET_HEADER_LEN + body.len();
+        frame[ETHERNET_HEADER_LEN..][..body.len()].copy_from_slice(&body);
 
-        let mut ponte = Ponte::init(eu, Ip4([26, 40, 50, 60]));
+        let mut bridge = L3Bridge::init(own_mac, Ip4([26, 40, 50, 60]));
 
-        let resultado = ponte.para_ip(&quadro[..total]);
-        assert!(resultado.is_some());
-        assert_eq!(resultado.unwrap(), pacote_ip);
-        assert!(!ponte.tem_local());
+        let result = bridge.to_ip(&frame[..total]);
+        assert!(result.is_some());
+        assert_eq!(result.unwrap(), ip_packet);
+        assert!(!bridge.has_local());
     }
 
     #[test]
-    fn test_ponte_destino_desconhecido_nao_retorna_mac() {
-        let eu = Mac::do_vip([26, 40, 50, 60]);
-        let _ip_alvo = Ip4([26, 0, 1, 1]);
+    fn test_bridge_unknown_destination_returns_no_mac() {
+        let own_mac = Mac::from_vip([26, 40, 50, 60]);
+        let _target_ip = Ip4([26, 0, 1, 1]);
 
-        let mut ponte = Ponte::init(eu, Ip4([26, 40, 50, 60]));
-        let mut out = [0u8; ETHERNET_TAM_MAX_QUADRO];
+        let mut bridge = L3Bridge::init(own_mac, Ip4([26, 40, 50, 60]));
+        let mut out = [0u8; ETHERNET_MAX_FRAME_LEN];
 
-        let pacote_ip = [0u8; 20];
+        let ip_packet = [0u8; 20];
 
-        let resultado = ponte.de_ip(&pacote_ip, &mut out);
-        assert!(resultado.is_none());
-        assert!(!ponte.tem_local());
+        let result = bridge.from_ip(&ip_packet, &mut out);
+        assert!(result.is_none());
+        assert!(!bridge.has_local());
     }
 }
 
@@ -715,9 +810,9 @@ mod abi_tests {
     }
 
     #[tokio::test]
-    #[ignore = "requer /dev/net/tun e CAP_NET_ADMIN"]
+    #[ignore = "requires /dev/net/tun and CAP_NET_ADMIN"]
     async fn open_tap_device_with_privileges() {
-        let tap = LinuxTap::open("radtst0").expect("TAP deve abrir com privilégios");
+        let tap = LinuxTap::open("radtst0").expect("TAP must open with privileges");
         assert_eq!(tap.name(), "radtst0");
     }
 }

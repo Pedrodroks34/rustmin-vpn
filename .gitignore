@@ -2,8 +2,13 @@
 **/*.rs.bak
 *.toml.bak
 .env
+.env.*
+docs-secret/
+identidade.txt
+/identity
+*.pem
 **/*.log
-/run/radmin-vpn/
+/run/rustmin-vpn/
 # Swarm runtime
 .swarm/swarm.db*
 .swarm/locks/
@@ -22,6 +27,9 @@
 
 # Antigravity local skills
 .agent/
+
+# Claude Code local skills
+.claude/
 
 # Proprietary binaries and captures
 *.exe
@@ -42,3 +50,14 @@
 
 # Local Claude handoff artifacts
 /claude-handoff/
+
+# Local reverse-engineering scratch scripts and dumps
+reverse-engineering-old/
+analysis_workspace/
+/gui/target/
+
+__pycache__/
+
+# Private local records: internal analysis, not for publication
+/docs-archive/
+/audit/

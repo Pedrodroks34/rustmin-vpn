@@ -1,28 +1,37 @@
-use crate::transport::{ChannelConfig, TcpChannel};
 use crate::Result;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use thiserror::Error;
-
-static TICKET_COUNTER: AtomicU64 = AtomicU64::new(0);
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub const TICKET_RELAY_PORT: u16 = 17302;
 pub const TICKET_LEN: usize = 256;
-pub const HELLO_TIPO: u8 = 1;
-pub const HELLO_PARAMETRO: u8 = 2;
-
-const HELLO_LEN: usize = 2 + TICKET_LEN;
+pub const HELLO_KIND: u32 = 1;
+pub const HELLO_PARAMETER: u32 = 2;
+pub const HELLO_LEN: usize = 12 + 12 + 8 + TICKET_LEN;
 
 #[derive(Debug, Error)]
 pub enum TcpRelayError {
-    #[error("malformed hello: tipo=1 parametro=2 ticket=256 bytes esperados")]
+    #[error("malformed hello: expected type=1 parameter=2 ticket=256 bytes")]
     MalformedHello,
-    #[error("ticket expirado")]
-    ExpiredTicket,
-    #[error("par remoto ausente")]
-    MissingPeer,
-    #[error("prazo do cliente excedido")]
-    ClientDeadline,
+    #[error("malformed pairing answer: 0x010001DF expected")]
+    MalformedResponse,
+    #[error("the relay refused the pairing: type={0}")]
+    PairingRefused(u32),
+    #[error("the time for the relay is over")]
+    Timeout,
+    #[error("I/O error on the relay: {0}")]
+    Io(std::io::Error),
+}
+
+impl Ticket {
+    pub fn try_from_bytes(bytes: &[u8]) -> std::result::Result<Self, TcpRelayError> {
+        if bytes.len() != TICKET_LEN {
+            return Err(TcpRelayError::MalformedHello);
+        }
+        let mut b = [0u8; TICKET_LEN];
+        b.copy_from_slice(bytes);
+        Ok(Self(b))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,224 +45,217 @@ impl Ticket {
     pub fn is_empty(&self) -> bool {
         false
     }
+}
 
-    pub fn generate() -> Self {
-        let n = TICKET_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let mut b = [0u8; TICKET_LEN];
-        for (i, byte) in b.iter_mut().enumerate() {
-            *byte = n.wrapping_add(i as u64) as u8;
-        }
-        Self(b)
+pub const PAIRED_RESPONSE_KIND: u32 = 2;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairingResponse {
+    pub kind: u32,
+}
+
+impl PairingResponse {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut encoder = crate::protocol::tlv::TlvEncoder::new();
+        encoder
+            .int32(crate::protocol::control::TAG_RELAY_KIND, self.kind)
+            .expect("response kind");
+        encoder.into_inner()
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, TcpRelayError> {
+        let msg = crate::protocol::tlv::TlvMessage::parse(bytes)
+            .map_err(|_| TcpRelayError::MalformedResponse)?;
+        let kind = msg
+            .get_u32(crate::protocol::control::TAG_RELAY_KIND)
+            .ok_or(TcpRelayError::MalformedResponse)?;
+        Ok(Self { kind })
+    }
+
+    pub fn is_paired(&self) -> bool {
+        self.kind == PAIRED_RESPONSE_KIND
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hello {
-    pub tipo: u8,
-    pub parametro: u8,
+    pub kind: u32,
+    pub parameter: u32,
     pub ticket: Ticket,
 }
 
 impl Hello {
+    pub fn from_ticket(ticket: &Ticket) -> Self {
+        Self {
+            kind: HELLO_KIND,
+            parameter: HELLO_PARAMETER,
+            ticket: ticket.clone(),
+        }
+    }
+
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut buf = Vec::with_capacity(HELLO_LEN);
-        buf.push(self.tipo);
-        buf.push(self.parametro);
-        buf.extend_from_slice(&self.ticket.0);
-        buf
+        let mut encoder = crate::protocol::tlv::TlvEncoder::new();
+        encoder
+            .int32(crate::protocol::control::TAG_RELAY_KIND, self.kind)
+            .expect("hello kind");
+        encoder
+            .int32(
+                crate::protocol::control::TAG_RELAY_PARAMETER,
+                self.parameter,
+            )
+            .expect("hello parameter");
+        encoder
+            .buffer(crate::protocol::control::TAG_TICKET, &self.ticket.0)
+            .expect("hello ticket");
+        encoder.into_inner()
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, TcpRelayError> {
-        if bytes.len() != HELLO_LEN {
+        let msg = crate::protocol::tlv::TlvMessage::parse(bytes)
+            .map_err(|_| TcpRelayError::MalformedHello)?;
+        let kind = msg
+            .get_u32(crate::protocol::control::TAG_RELAY_KIND)
+            .ok_or(TcpRelayError::MalformedHello)?;
+        let parameter = msg
+            .get_u32(crate::protocol::control::TAG_RELAY_PARAMETER)
+            .ok_or(TcpRelayError::MalformedHello)?;
+        let ticket = msg
+            .get_buffer(crate::protocol::control::TAG_TICKET)
+            .ok_or(TcpRelayError::MalformedHello)?;
+        if ticket.len() != TICKET_LEN {
             return Err(TcpRelayError::MalformedHello);
         }
-        let arr: [u8; TICKET_LEN] = match bytes[2..].try_into() {
-            Ok(a) => a,
-            Err(_) => return Err(TcpRelayError::MalformedHello),
-        };
+        let arr: [u8; TICKET_LEN] = ticket
+            .to_vec()
+            .try_into()
+            .map_err(|_| TcpRelayError::MalformedHello)?;
         Ok(Self {
-            tipo: bytes[0],
-            parametro: bytes[1],
+            kind,
+            parameter,
             ticket: Ticket(arr),
         })
     }
 }
 
-pub fn pair(ticket_a: &Ticket, ticket_b: &Ticket) -> bool {
-    ticket_a == ticket_b
-}
+pub const MAX_RELAY_RESPONSE_LEN: usize = 4096;
 
-pub async fn server_emit_ticket(channel: &mut TcpChannel) -> Result<Ticket> {
-    let ticket = Ticket::generate();
-    let hello = Hello {
-        tipo: HELLO_TIPO,
-        parametro: HELLO_PARAMETRO,
-        ticket: ticket.clone(),
-    };
-    channel.send(hello.to_bytes()).await?;
-    Ok(ticket)
-}
-
-pub async fn client_present_ticket(channel: &mut TcpChannel, ticket: &Ticket) -> Result<()> {
-    let hello = Hello {
-        tipo: HELLO_TIPO,
-        parametro: HELLO_PARAMETRO,
-        ticket: ticket.clone(),
-    };
-    channel.send(hello.to_bytes()).await
-}
-
-pub async fn relay_handshake(addr: &str, ticket: &Ticket, deadline: Duration) -> Result<()> {
-    let mut channel = tokio::time::timeout(
-        deadline,
-        TcpChannel::connect(addr, ChannelConfig::default()),
-    )
-    .await??;
-    tokio::time::timeout(deadline, client_present_ticket(&mut channel, ticket)).await??;
-    let response = tokio::time::timeout(deadline, channel.receive()).await??;
-    Hello::from_bytes(&response.payload)?;
-    Ok(())
-}
-
-/// Realiza handshake de relay e retorna o canal estabelecido.
-pub async fn relay_handshake_with_channel(
+/// Pairs with the relay and returns the **raw** socket halves.
+///
+/// The relay is a byte channel: only the hello and the pairing response are framed
+/// (`u32be ‖ body`); afterwards the socket carries peer-protocol bytes unframed.
+pub async fn relay_connect_raw(
     addr: &str,
     ticket: &Ticket,
-    deadline: Duration,
-) -> Result<TcpChannel> {
-    let mut channel = tokio::time::timeout(
-        deadline,
-        TcpChannel::connect(addr, ChannelConfig::default()),
-    )
-    .await??;
-    tokio::time::timeout(deadline, client_present_ticket(&mut channel, ticket)).await??;
-    let response = tokio::time::timeout(deadline, channel.receive()).await??;
-    Hello::from_bytes(&response.payload)?;
-    Ok(channel)
+    timeout: Duration,
+) -> Result<(std::net::TcpStream, std::net::TcpStream)> {
+    let mut stream = tokio::time::timeout(timeout, tokio::net::TcpStream::connect(addr))
+        .await
+        .map_err(|_| TcpRelayError::Timeout)??;
+
+    let hello = Hello::from_ticket(ticket).to_bytes();
+    let mut frame = Vec::with_capacity(4 + hello.len());
+    frame.extend_from_slice(&(hello.len() as u32).to_be_bytes());
+    frame.extend_from_slice(&hello);
+    tokio::time::timeout(timeout, stream.write_all(&frame))
+        .await
+        .map_err(|_| TcpRelayError::Timeout)??;
+
+    let mut header = [0u8; 4];
+    tokio::time::timeout(timeout, stream.read_exact(&mut header))
+        .await
+        .map_err(|_| TcpRelayError::Timeout)??;
+    let body = u32::from_be_bytes(header) as usize;
+    if body == 0 || body > MAX_RELAY_RESPONSE_LEN {
+        return Err(TcpRelayError::MalformedResponse.into());
+    }
+    let mut response = vec![0u8; body];
+    tokio::time::timeout(timeout, stream.read_exact(&mut response))
+        .await
+        .map_err(|_| TcpRelayError::Timeout)??;
+    check_pairing(&response)?;
+
+    let reader = stream.into_std()?;
+    reader.set_nonblocking(false)?;
+    reader.set_read_timeout(Some(timeout))?;
+    reader.set_write_timeout(Some(timeout))?;
+    let writer = reader.try_clone()?;
+    Ok((reader, writer))
+}
+
+pub fn check_pairing(payload: &[u8]) -> Result<(), TcpRelayError> {
+    let response = PairingResponse::from_bytes(payload)?;
+    if !response.is_paired() {
+        return Err(TcpRelayError::PairingRefused(response.kind));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transport::TcpChannelListener;
 
     #[test]
-    fn hello_framing() {
-        let ticket = Ticket::generate();
-        let hello = Hello {
-            tipo: HELLO_TIPO,
-            parametro: HELLO_PARAMETRO,
-            ticket: ticket.clone(),
-        };
+    fn hello_has_the_reference_tlv_layout() {
+        let mut ticket = [0u8; TICKET_LEN];
+        for (i, b) in ticket.iter_mut().enumerate() {
+            *b = i as u8;
+        }
+        let ticket = Ticket(ticket);
+        let hello = Hello::from_ticket(&ticket);
         let bytes = hello.to_bytes();
-        assert_eq!(bytes.len(), HELLO_LEN);
-        assert_eq!(bytes[0], HELLO_TIPO);
-        assert_eq!(bytes[1], HELLO_PARAMETRO);
-        let decoded = Hello::from_bytes(&bytes).unwrap();
+
+        let mut expected = Vec::new();
+        expected.extend_from_slice(&4u32.to_be_bytes());
+        expected.extend_from_slice(&crate::protocol::control::TAG_RELAY_KIND.0.to_be_bytes());
+        expected.extend_from_slice(&HELLO_KIND.to_be_bytes());
+        expected.extend_from_slice(&4u32.to_be_bytes());
+        expected.extend_from_slice(
+            &crate::protocol::control::TAG_RELAY_PARAMETER
+                .0
+                .to_be_bytes(),
+        );
+        expected.extend_from_slice(&HELLO_PARAMETER.to_be_bytes());
+        expected.extend_from_slice(&(TICKET_LEN as u32).to_be_bytes());
+        expected.extend_from_slice(&crate::protocol::control::TAG_TICKET.0.to_be_bytes());
+        expected.extend_from_slice(&ticket.0);
+        assert_eq!(bytes.len(), 288, "12 + 12 + 8 + 256 bytes of TLV body");
+        assert_eq!(bytes, expected, "the hello must be TLV, not raw bytes");
+
+        let decoded = Hello::from_bytes(&bytes).expect("round trip");
         assert_eq!(decoded, hello);
     }
 
     #[test]
-    fn ticket_generation_256_bytes() {
-        let ticket = Ticket::generate();
-        assert_eq!(ticket.len(), TICKET_LEN);
+    fn pairing_response_requires_kind_2() {
+        let paired = PairingResponse {
+            kind: PAIRED_RESPONSE_KIND,
+        }
+        .to_bytes();
+        assert!(check_pairing(&paired).is_ok(), "kind 2 is paired");
+
+        for refused_kind in [1u32, 3, 99] {
+            let body = PairingResponse { kind: refused_kind }.to_bytes();
+            let error =
+                check_pairing(&body).expect_err(&format!("kind {refused_kind} must be a refusal"));
+            assert!(
+                matches!(error, TcpRelayError::PairingRefused(t) if t == refused_kind),
+                "unexpected error: {error}"
+            );
+        }
     }
 
     #[test]
-    fn pairing_logic() {
-        let a = Ticket::generate();
-        let b = a.clone();
-        assert!(pair(&a, &b));
-        let c = Ticket::generate();
-        assert!(!pair(&a, &c));
+    fn pairing_response_rejects_garbage() {
+        assert!(check_pairing(&[]).is_err(), "empty is not a response");
+        assert!(
+            check_pairing(&[0u8; 4]).is_err(),
+            "truncated is not a response"
+        );
     }
 
     #[test]
     fn malformed_hello_error() {
         let err = Hello::from_bytes(&[0u8; 10]).unwrap_err();
         assert!(matches!(err, TcpRelayError::MalformedHello));
-    }
-
-    #[test]
-    fn expired_ticket_error() {
-        let err = TcpRelayError::ExpiredTicket;
-        assert!(matches!(err, TcpRelayError::ExpiredTicket));
-        assert_eq!(err.to_string(), "ticket expirado");
-    }
-
-    #[test]
-    fn missing_peer_error() {
-        let err = TcpRelayError::MissingPeer;
-        assert!(matches!(err, TcpRelayError::MissingPeer));
-    }
-
-    #[test]
-    fn client_deadline_error() {
-        let err = TcpRelayError::ClientDeadline;
-        assert!(matches!(err, TcpRelayError::ClientDeadline));
-    }
-
-    #[tokio::test]
-    async fn test_server_emit_ticket() {
-        let listener = TcpChannelListener::bind("127.0.0.1:0", ChannelConfig::default())
-            .await
-            .unwrap();
-        let addr = listener.local_addr().unwrap();
-        let mut client = TcpChannel::connect(&addr.to_string(), ChannelConfig::default())
-            .await
-            .unwrap();
-        let mut server = listener.accept().await.unwrap();
-
-        let ticket = server_emit_ticket(&mut server).await.unwrap();
-
-        let frame = client.receive().await.unwrap();
-        let hello = Hello::from_bytes(&frame.payload).unwrap();
-        assert_eq!(hello.tipo, HELLO_TIPO);
-        assert_eq!(hello.parametro, HELLO_PARAMETRO);
-        assert_eq!(hello.ticket, ticket);
-    }
-
-    #[tokio::test]
-    async fn test_client_present_ticket() {
-        let listener = TcpChannelListener::bind("127.0.0.1:0", ChannelConfig::default())
-            .await
-            .unwrap();
-        let addr = listener.local_addr().unwrap();
-        let mut client = TcpChannel::connect(&addr.to_string(), ChannelConfig::default())
-            .await
-            .unwrap();
-        let mut server = listener.accept().await.unwrap();
-
-        let ticket = Ticket::generate();
-        client_present_ticket(&mut client, &ticket).await.unwrap();
-
-        let frame = server.receive().await.unwrap();
-        let hello = Hello::from_bytes(&frame.payload).unwrap();
-        assert_eq!(hello.tipo, HELLO_TIPO);
-        assert_eq!(hello.parametro, HELLO_PARAMETRO);
-        assert_eq!(hello.ticket, ticket);
-    }
-
-    #[tokio::test]
-    async fn test_relay_handshake_loopback() {
-        let listener = TcpChannelListener::bind("127.0.0.1:0", ChannelConfig::default())
-            .await
-            .unwrap();
-        let addr = listener.local_addr().unwrap();
-        let ticket = Ticket::generate();
-        let ticket_clone = ticket.clone();
-
-        let server_handle = tokio::spawn(async move {
-            let mut server = listener.accept().await.unwrap();
-            let frame = server.receive().await.unwrap();
-            let hello = Hello::from_bytes(&frame.payload).unwrap();
-            assert_eq!(hello.ticket, ticket_clone);
-            server.send(hello.to_bytes()).await.unwrap();
-        });
-
-        relay_handshake(&addr.to_string(), &ticket, Duration::from_secs(5))
-            .await
-            .unwrap();
-        server_handle.await.unwrap();
     }
 }

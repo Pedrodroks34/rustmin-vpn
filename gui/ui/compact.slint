@@ -1,0 +1,339 @@
+import { Theme, Icons } from "theme.slint";
+import { Ui } from "state.slint";
+import { IconButton, ActionButton, SessionPill, PowerToggle, SearchBox, SessionMark, Panel, Divider, Chip, ToastLine } from "widgets.slint";
+import { PeerList } from "list.slint";
+import { EmptyState } from "full.slint";
+
+component MenuBarItem inherits Rectangle {
+    in property <string> content;
+    callback open();
+    min-width: t.preferred-width + 14px;
+    horizontal-stretch: 0;
+    background: touch.has-hover || f.has-focus ? Theme.hover : transparent;
+    border-radius: Theme.r-badge;
+    border-width: f.has-focus ? 2px : 0px;
+    border-color: Theme.c.accent;
+    accessible-role: button;
+    accessible-label: content;
+    accessible-expandable: true;
+    accessible-action-default => { open(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(); }
+    }
+    f := FocusScope {
+        focus-on-click: false;
+        enabled: Theme.layer == 0;
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" || e.text == Key.DownArrow { root.open(); return accept; }
+            return reject;
+        }
+    }
+    t := Text {
+        text: content;
+        color: Theme.c.text;
+        font-size: Theme.t-body;
+    }
+}
+
+component CompactMenuBar inherits Rectangle {
+    height: 28px;
+    background: Theme.panel;
+    Divider { y: parent.height - 1px; }
+    property <string> why: Ui.identity.blocked != "" ? " (" + Ui.identity.blocked + ")" : "";
+    system-menu := ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: Ui.identity.wanted ? @tr("Turn VPN off") : @tr("Turn VPN on");
+                enabled: Ui.identity.can-toggle-power;
+                activated => { Ui.toggle-power(); }
+            }
+            MenuItem {
+                title: @tr("Settings…");
+                activated => { Ui.go-to-page(2); }
+            }
+            MenuItem {
+                title: @tr("Open full mode");
+                activated => { Ui.switch-mode(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Quit");
+                activated => { Ui.quit-app(); }
+            }
+        }
+    }
+    network-menu := ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: @tr("Join network…") + why;
+                enabled: Ui.identity.powered;
+                activated => { Ui.open-join(); }
+            }
+            MenuItem {
+                title: @tr("Create network…") + why;
+                enabled: Ui.identity.powered;
+                activated => { Ui.open-create(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Find a member");
+                enabled: Ui.identity.usable;
+                activated => { Ui.show-compact-search(true); }
+            }
+            MenuItem {
+                title: @tr("Connected only");
+                checkable: true;
+                checked: Ui.connected-only;
+                enabled: Ui.identity.usable;
+                activated => { Ui.connected-filter-changed(!Ui.connected-only); }
+            }
+            MenuItem {
+                title: @tr("Hide offline");
+                checkable: true;
+                checked: !Ui.show-offline;
+                enabled: Ui.identity.usable;
+                activated => { Ui.show-offline-changed(!Ui.show-offline); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: Ui.all-collapsed ? @tr("Expand all") : @tr("Collapse all");
+                enabled: Ui.identity.usable;
+                activated => { Ui.expand-all(Ui.all-collapsed); }
+            }
+        }
+    }
+    help-menu := ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: @tr("Keyboard shortcuts");
+                activated => { Ui.open-shortcuts(); }
+            }
+            MenuItem {
+                title: @tr("About Rustmin VPN");
+                activated => { Ui.open-about(); }
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 2px;
+        s := MenuBarItem {
+            content: @tr("System");
+            open => { system-menu.show({ x: s.x, y: 28px }); }
+        }
+        n := MenuBarItem {
+            content: @tr("Network");
+            open => { network-menu.show({ x: n.x, y: 28px }); }
+        }
+        h := MenuBarItem {
+            content: @tr("Help");
+            open => { help-menu.show({ x: h.x, y: 28px }); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        IconButton {
+            y: 2px;
+            side: 24px;
+            glyph: Icons.expand;
+            hint: @tr("Open full mode (Ctrl+Shift+M)");
+            clicked => { Ui.switch-mode(); }
+        }
+    }
+}
+
+export component Compact inherits Rectangle {
+    property <length> gap: Theme.shape.flush ? 0px : 8px;
+    property <bool> toast-in-line: Ui.toast != "" && Ui.dialog.kind == 0;
+    VerticalLayout {
+        CompactMenuBar { }
+        HorizontalLayout {
+            padding: gap;
+            padding-bottom: Theme.shape.flush ? 0px : 8px;
+            Panel {
+                height: Theme.shape.flush ? 72px : 80px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 12px;
+                    PowerToggle {
+                        y: (parent.height - self.height) / 2;
+                        side: Theme.shape.flush ? 40px : 52px;
+                        powered: Ui.identity.wanted;
+                        tone: Ui.identity.tone;
+                        blocked: Ui.identity.blocked;
+                        is-enabled: Ui.identity.can-toggle-power;
+                        pending: Ui.identity.toggling;
+                        can-stop: Ui.identity.can-stop;
+                        toggle => { Ui.toggle-power(); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: Theme.shape.flush ? 1px : 3px;
+                        horizontal-stretch: 1;
+                        if Ui.identity.name != "": Text {
+                            text: Ui.identity.name;
+                            color: Ui.identity.powered ? Theme.c.text : Theme.c.muted;
+                            font-size: Theme.t-title;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 6px;
+                            SessionPill {
+                                tone: Ui.identity.tone;
+                                busy: Ui.identity.busy;
+                                label: Ui.identity.status-label;
+                                hint: Ui.identity.status-hint;
+                            }
+                        }
+                        if Ui.identity.vip != "—": HorizontalLayout {
+                            height: 20px;
+                            alignment: start;
+                            spacing: 2px;
+                            Text {
+                                text: Ui.identity.vip;
+                                color: Theme.c.text;
+                                font-size: Theme.t-small;
+                                font-family: Theme.mono-font;
+                                vertical-alignment: center;
+                            }
+                            IconButton {
+                                y: (parent.height - self.height) / 2;
+                                side: 24px;
+                                glyph: Icons.copy;
+                                hint: @tr("Copy IP");
+                                clicked => { Ui.copy-text(Ui.identity.vip); }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        SessionMark { }
+                    }
+                }
+                if Theme.shape.flush: Divider { y: parent.height - 1px; }
+            }
+        }
+        if Ui.notice.shown: Rectangle {
+            background: Theme.solid;
+            accessible-role: text;
+            accessible-label: Ui.notice.content;
+            accessible-description: Ui.notice.detail;
+            accessible-live-region: polite;
+            Rectangle { background: Theme.tint(Theme.tone(Ui.notice.tone)); }
+            VerticalLayout {
+                padding-left: 12px;
+                padding-right: 6px;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                spacing: 2px;
+                HorizontalLayout {
+                    min-height: 24px;
+                    spacing: 8px;
+                    Text {
+                        text: Ui.notice.content;
+                        color: Theme.c.text;
+                        font-size: Theme.t-small;
+                        font-weight: Ui.notice.detail != "" ? 600 : 400;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        min-width: 0px;
+                        horizontal-stretch: 1;
+                    }
+                    if Ui.notice.action-label != "": ActionButton {
+                        y: (parent.height - self.height) / 2;
+                        horizontal-stretch: 0;
+                        button-height: 24px;
+                        content: Ui.notice.action-label;
+                        clicked => { Ui.notice-act(); }
+                    }
+                }
+                if Ui.notice.detail != "": Text {
+                    text: Ui.notice.detail;
+                    color: Theme.c.muted;
+                    font-size: Theme.t-caption;
+                    wrap: word-wrap;
+                    min-width: 0px;
+                }
+            }
+        }
+        if Ui.compact-search: HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: Theme.shape.flush ? 6px : 0px;
+            padding-bottom: 6px;
+            spacing: 4px;
+            search := SearchBox {
+                content <=> Ui.search;
+                is-enabled: Ui.identity.usable;
+                text-edited(t) => { Ui.search-edited(t); }
+                go-down => { list.take-focus(); }
+                dismissed => { Ui.show-compact-search(false); list.take-focus(); }
+                init => { self.take-focus(); }
+            }
+            IconButton {
+                glyph: Icons.close;
+                hint: @tr("Close search");
+                clicked => { Ui.search = ""; Ui.search-edited(""); Ui.show-compact-search(false); }
+            }
+        }
+        // The menu has the same filter, but a list that hides somebody must say so.
+        if Ui.connected-only && Ui.identity.usable: HorizontalLayout {
+            alignment: start;
+            padding-left: 8px;
+            padding-top: Theme.shape.flush ? 6px : 0px;
+            padding-bottom: 6px;
+            Chip {
+                content: @tr("Connected only") + "  ×";
+                hint: @tr("Show everyone");
+                active: true;
+                clicked => { Ui.connected-filter-changed(false); }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            padding-left: gap;
+            padding-right: gap;
+            padding-bottom: gap;
+            Panel {
+                if Ui.list-empty-state != 0: EmptyState { narrow: true; }
+                list := PeerList {
+                    x: 2px;
+                    y: 2px;
+                    width: parent.width - 4px;
+                    height: parent.height - 4px;
+                    visible: Ui.list-empty-state == 0;
+                    compact-mode: true;
+                }
+            }
+        }
+        if toast-in-line: ToastLine { smallest: 22px; }
+        if !toast-in-line: Rectangle {
+            height: 22px;
+            background: Theme.panel;
+            Divider { y: 0; }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 8px;
+                Text {
+                    text: Ui.status-info.busy != "" ? Ui.status-info.busy : Ui.status-info.online != "" ? Ui.status-info.online : Ui.status-info.server;
+                    color: Theme.c.muted;
+                    font-size: Theme.t-caption;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if Ui.status-info.rx != "—": Text {
+                    text: "↓ " + Ui.status-info.rx + "  ↑ " + Ui.status-info.tx;
+                    color: Theme.c.muted;
+                    font-size: Theme.t-caption;
+                    font-family: Theme.mono-font;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

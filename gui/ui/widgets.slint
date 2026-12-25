@@ -1,0 +1,1034 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Reached, Icons } from "theme.slint";
+import { Ui } from "state.slint";
+import { Metric } from "types.slint";
+
+export component IconPath inherits Path {
+    in property <string> d;
+    in property <color> tone-color: Theme.c.text;
+    in property <length> size: 16px;
+    width: size;
+    height: size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: d;
+    stroke: tone-color;
+    stroke-width: 1.75px;
+    fill: transparent;
+}
+
+export component TooltipBody inherits Rectangle {
+    in property <string> content;
+    background: Theme.c.raised;
+    border-color: Theme.c.border-strong;
+    border-width: 1px;
+    border-radius: Theme.r-badge;
+    HorizontalLayout {
+        padding: 6px;
+        Text {
+            text: content;
+            color: Theme.c.text;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+            max-width: 320px;
+            // The size is the one of the text at the opening. A longer one can follow it.
+            overflow: elide;
+        }
+    }
+}
+
+export component Glyph inherits Rectangle {
+    in property <int> state;
+    in property <length> size: 16px;
+    width: size;
+    height: size;
+    property <color> tone-color: Theme.peer-tone(state);
+    if state == 4 || state == 5 || state == 12: Rectangle {
+        width: parent.width * 14 / 24;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: tone-color;
+    }
+    if state == 6: Rectangle {
+        width: parent.width * 10 / 24;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: tone-color;
+    }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke-width: 2.25px;
+        fill: transparent;
+        stroke: tone-color;
+        opacity: state == 9 ? 0.7 : 1.0;
+        commands: state == 0 ? "M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 Z"
+            : state == 1 ? "M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 Z M11.5 12 L12.5 12"
+            : state == 2 ? "M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 Z"
+            : state == 3 ? "M19 12 A7 7 0 1 1 12 5"
+            : state == 6 ? "M3.5 12 A8.5 8.5 0 1 0 20.5 12 A8.5 8.5 0 1 0 3.5 12 Z"
+            : state == 7 ? "M19 12 A7 7 0 1 1 12 5 M12 5 L15 3 M12 5 L14.5 7.5"
+            : state == 8 ? "M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 Z M9.5 9.5 L14.5 14.5 M14.5 9.5 L9.5 14.5"
+            : state == 9 ? "M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 Z M7 17 L17 7"
+            : state == 10 ? "M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 Z M12 8.5 L12 12 L14.5 13.5"
+            : state == 11 ? "M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 Z M10.3 9.5 L10.3 14.5 M13.7 9.5 L13.7 14.5"
+            : "";
+    }
+}
+
+component FocusRing inherits Rectangle {
+    in property <bool> active;
+    in property <length> radius: Theme.r-control;
+    in property <length> w;
+    in property <length> h;
+    x: -3px;
+    y: -3px;
+    width: w + 6px;
+    height: h + 6px;
+    border-radius: radius == 0px ? 0px : radius + 3px;
+    border-width: active ? 2px : 0px;
+    border-color: Theme.c.accent;
+    background: transparent;
+}
+
+export component IconButton inherits Rectangle {
+    in property <int> layer: 0;
+    in property <string> glyph;
+    in property <string> hint;
+    in property <bool> is-enabled: true;
+    in property <bool> active;
+    in property <length> side: Theme.shape.control;
+    in property <color> tone-color: Theme.c.text;
+    /// False inside a list, where the arrows move between rows and the menu key opens the actions.
+    in property <bool> tab-stop: true;
+    out property <bool> has-focus: focus-area.has-focus;
+    callback clicked();
+    width: side;
+    height: side;
+    border-radius: Theme.r-control;
+    background: active ? Theme.selected : touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: hint;
+    accessible-enabled: is-enabled;
+    accessible-action-default => { if is-enabled { clicked(); } }
+    touch := TouchArea {
+        enabled: is-enabled;
+        mouse-cursor: is-enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    focus-area := FocusScope {
+        focus-on-click: false;
+        enabled: is-enabled && tab-stop && layer == Theme.layer;
+        changed has-focus => { if self.has-focus { Reached.show(root.absolute-position.x, root.absolute-position.y, root.height); } }
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    animate background { duration: Theme.motion; }
+    IconPath {
+        d: glyph;
+        tone-color: is-enabled ? (active ? Theme.c.accent : tone-color) : Theme.c.muted.with-alpha(0.5);
+        size: side >= 28px ? 18px : 16px;
+    }
+    FocusRing { w: parent.width; h: parent.height; active: focus-area.has-focus; }
+    if hint != "": Tooltip { TooltipBody { content: hint; } }
+}
+
+export component ActionButton inherits Rectangle {
+    in property <int> layer: 0;
+    in property <string> content;
+    in property <int> variant: 1;
+    in property <bool> is-enabled: true;
+    in property <bool> pending;
+    in property <string> glyph;
+    in property <string> hint;
+    in property <length> button-height: Theme.shape.control;
+    callback clicked();
+    property <bool> ok: is-enabled && !pending;
+    height: button-height;
+    horizontal-stretch: 0;
+    min-width: max(72px, label.preferred-width + (glyph != "" ? 26px : 0px) + 24px);
+    border-radius: Theme.r-control;
+    // The hover of a filled button moves away from its text, so the contrast never falls.
+    property <color> filled: variant == 3 ? Theme.c.bad : Theme.c.accent;
+    background: variant == 2 ? (touch.pressed ? Theme.pressed : touch.has-hover && ok ? Theme.hover : transparent)
+        : variant == 1 || !ok ? (touch.pressed ? Theme.pressed : touch.has-hover && ok ? Theme.hover : Theme.c.raised)
+        : touch.pressed || touch.has-hover ? (Theme.c.dark ? filled.brighter(0.12) : filled.darker(0.12))
+        : filled;
+    border-width: variant == 1 || (variant != 2 && !ok) ? 1px : 0px;
+    border-color: ok ? Theme.c.border-strong : Theme.c.border;
+    accessible-role: button;
+    accessible-label: content;
+    accessible-description: hint;
+    accessible-enabled: ok;
+    accessible-action-default => { if ok { clicked(); } }
+    animate background { duration: Theme.motion; }
+    touch := TouchArea {
+        enabled: ok;
+        mouse-cursor: ok ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    focus-area := FocusScope {
+        focus-on-click: false;
+        enabled: ok && layer == Theme.layer;
+        changed has-focus => { if self.has-focus { Reached.show(root.absolute-position.x, root.absolute-position.y, root.height); } }
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        alignment: center;
+        if glyph != "": IconPath {
+            y: (parent.height - self.height) / 2;
+            d: glyph;
+            tone-color: label.color;
+        }
+        label := Text {
+            text: content;
+            vertical-alignment: center;
+            font-size: Theme.t-body;
+            font-weight: 600;
+            color: pending ? Theme.c.text : !ok ? Theme.c.muted : variant == 0 ? Theme.c.accent-on
+                : variant == 3 ? Theme.c.danger-on : variant == 2 ? Theme.c.accent : Theme.c.text;
+        }
+    }
+    FocusRing { w: parent.width; h: parent.height; active: focus-area.has-focus; }
+    if hint != "": Tooltip { TooltipBody { content: hint; } }
+    public function take-focus() { focus-area.focus(); }
+}
+
+/// A scrolled area that follows the keyboard.
+export component FollowingScroll inherits ScrollView {
+    property <int> reached: Reached.count;
+    changed reached => {
+        if Reached.left >= self.absolute-position.x && Reached.left < self.absolute-position.x + self.width {
+            if Reached.top < self.absolute-position.y + 12px {
+                self.content-y = min(0px, self.content-y + self.absolute-position.y + 12px - Reached.top);
+            } else if Reached.bottom > self.absolute-position.y + self.visible-height - 12px {
+                self.content-y = max(self.visible-height - self.content-height, self.content-y - (Reached.bottom + 12px - self.absolute-position.y - self.visible-height));
+            }
+        }
+    }
+}
+
+/// The state of a peer in words. The glyph beside it has the same colour and another shape.
+export component StateBadge inherits HorizontalLayout {
+    in property <int> state;
+    /// The row under it has the colour of the selection.
+    in property <bool> selected;
+    in property <string> label;
+    in property <string> hint;
+    property <int> look: Theme.shape.badges;
+    property <color> tone-color: Theme.peer-tone(state);
+    alignment: start;
+    Rectangle {
+        height: look == 0 ? 20px : 16px;
+        y: (parent.height - self.height) / 2;
+        border-radius: Theme.r-badge;
+        background: look == 0 ? Theme.solid : transparent;
+        if hint != "": Tooltip { TooltipBody { content: hint; } }
+        if look == 0: Rectangle {
+            border-radius: Theme.r-badge;
+            background: Theme.tint(tone-color);
+        }
+        HorizontalLayout {
+            padding-left: look == 0 ? 7px : 0px;
+            padding-right: look == 0 ? 7px : 0px;
+            Text {
+                text: look == 2 ? "[" + label + "]" : label;
+                color: selected && look != 0 ? Theme.on-selection(tone-color)
+                    : state <= 2 || state == 11 ? Theme.c.muted : tone-color;
+                font-size: look == 0 ? Theme.t-caption : Theme.t-small;
+                font-weight: look == 0 ? 600 : 400;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+/// The state of the VPN in words. `tone` and `busy` come from the shared state in Rust.
+export component SessionPill inherits Rectangle {
+    in property <int> tone;
+    in property <bool> busy;
+    in property <string> label;
+    in property <string> hint;
+    property <color> tone-color: Theme.tone(tone);
+    height: 22px;
+    horizontal-stretch: 0;
+    border-radius: Theme.shape.flush ? Theme.r-badge : 11px;
+    background: Theme.solid;
+    accessible-role: text;
+    accessible-label: label;
+    accessible-description: hint;
+    accessible-live-region: polite;
+    Rectangle {
+        border-radius: root.border-radius;
+        background: Theme.tint(tone-color);
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 6px;
+        Rectangle {
+            y: (parent.height - 8px) / 2;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: busy ? transparent : tone-color;
+            border-width: 2px;
+            border-color: tone-color;
+        }
+        Text {
+            horizontal-stretch: 0;
+            text: label;
+            color: tone == 4 ? Theme.c.muted : tone-color;
+            font-size: Theme.t-small;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    if hint != "": Tooltip { TooltipBody { content: hint; } }
+}
+
+export component PowerToggle inherits Rectangle {
+    in property <int> layer: 0;
+    in property <bool> powered;
+    /// The state of the session, as in `SessionPill`. Only a session that works fills the button.
+    in property <int> tone;
+    in property <bool> is-enabled: true;
+    /// Why the button is disabled.
+    in property <string> blocked;
+    in property <bool> pending;
+    /// A click still counts while the change is pending, and turns the VPN off.
+    in property <bool> can-stop;
+    in property <length> side: Theme.shape.control + 2px;
+    in property <string> on-label: @tr("Turn VPN on");
+    in property <string> off-label: @tr("Turn VPN off");
+    callback toggle();
+    property <bool> ok: is-enabled && (!pending || can-stop);
+    property <bool> filled: powered && !pending && tone == 0;
+    property <color> ring: pending ? Theme.c.warn : Theme.tone(tone);
+    property <string> hint: !ok && !pending && blocked != "" ? blocked : powered || can-stop ? off-label : on-label;
+    width: side;
+    height: side;
+    border-radius: side / 2;
+    background: filled ? Theme.c.accent : Theme.c.raised;
+    border-width: filled ? 0px : powered || pending ? 3px : 2px;
+    border-color: powered || pending ? ring : Theme.c.border-strong;
+    opacity: is-enabled || pending ? 1.0 : 0.5;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: powered;
+    accessible-label: "VPN";
+    accessible-description: hint;
+    accessible-enabled: ok;
+    accessible-action-default => { if ok { toggle(); } }
+    touch := TouchArea {
+        enabled: ok;
+        mouse-cursor: ok ? pointer : default;
+        clicked => { root.toggle(); }
+    }
+    focus-area := FocusScope {
+        focus-on-click: false;
+        enabled: ok && layer == Theme.layer;
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" { root.toggle(); return accept; }
+            return reject;
+        }
+    }
+    IconPath {
+        d: Icons.power;
+        size: side * 0.5;
+        tone-color: filled ? Theme.c.accent-on : powered || pending ? ring : Theme.c.text;
+        stroke-width: side >= 48px ? 2.5px : 2px;
+    }
+    if touch.has-hover && side > 40px: Rectangle {
+        border-radius: side / 2;
+        background: Theme.hover;
+    }
+    FocusRing { w: parent.width; h: parent.height; active: focus-area.has-focus; radius: side / 2; }
+    Tooltip { TooltipBody { content: hint; } }
+}
+
+export component Chip inherits Rectangle {
+    in property <int> layer: 0;
+    in property <string> content;
+    in property <string> hint;
+    in property <bool> active;
+    in property <bool> is-enabled: true;
+    callback clicked();
+    height: min(28px, Theme.shape.control);
+    min-width: t.preferred-width + 20px;
+    horizontal-stretch: 0;
+    border-radius: Theme.r-control;
+    background: active && is-enabled ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    border-width: 1px;
+    border-color: !is-enabled ? Theme.c.border : active ? Theme.c.accent : Theme.c.border-strong;
+    accessible-role: button;
+    accessible-label: content;
+    accessible-description: hint;
+    accessible-checkable: true;
+    accessible-checked: active;
+    accessible-enabled: is-enabled;
+    accessible-action-default => { if is-enabled { clicked(); } }
+    animate background { duration: Theme.motion; }
+    touch := TouchArea {
+        enabled: root.is-enabled;
+        mouse-cursor: root.is-enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    focus-area := FocusScope {
+        focus-on-click: false;
+        enabled: root.is-enabled && layer == Theme.layer;
+        changed has-focus => { if self.has-focus { Reached.show(root.absolute-position.x, root.absolute-position.y, root.height); } }
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    t := Text {
+        text: content;
+        color: is-enabled ? Theme.c.text : Theme.c.muted;
+        font-size: Theme.t-small;
+        font-weight: active ? 600 : 400;
+    }
+    FocusRing { w: parent.width; h: parent.height; active: focus-area.has-focus; radius: Theme.r-control; }
+    if hint != "": Tooltip { TooltipBody { content: hint; } }
+}
+
+export component Toggle inherits Rectangle {
+    in property <int> layer: 0;
+    in property <string> label;
+    in property <string> description;
+    in property <bool> is-enabled: true;
+    in-out property <bool> is-checked;
+    callback value-changed(bool);
+    min-height: description == "" ? 36px : 52px;
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-description: description;
+    accessible-checkable: true;
+    accessible-checked: is-checked;
+    accessible-enabled: is-enabled;
+    accessible-action-default => { if is-enabled { is-checked = !is-checked; value-changed(is-checked); } }
+    touch := TouchArea {
+        enabled: is-enabled;
+        mouse-cursor: is-enabled ? pointer : default;
+        clicked => { is-checked = !is-checked; value-changed(is-checked); }
+    }
+    focus-area := FocusScope {
+        focus-on-click: false;
+        enabled: is-enabled && layer == Theme.layer;
+        changed has-focus => { if self.has-focus { Reached.show(root.absolute-position.x, root.absolute-position.y, root.height); } }
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" { is-checked = !is-checked; value-changed(is-checked); return accept; }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: label;
+                color: is-enabled ? Theme.c.text : Theme.c.muted;
+                font-size: Theme.t-body;
+                wrap: word-wrap;
+            }
+            if description != "": Text {
+                text: description;
+                color: Theme.c.muted;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+            }
+        }
+        track := Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 36px;
+            height: 20px;
+            border-radius: 10px;
+            background: is-checked ? Theme.c.accent : Theme.c.raised;
+            border-width: is-checked ? 0px : 1px;
+            border-color: Theme.c.border-strong;
+            opacity: is-enabled ? 1.0 : 0.5;
+            Rectangle {
+                x: is-checked ? parent.width - self.width - 3px : 3px;
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                background: is-checked ? Theme.c.accent-on : Theme.c.muted;
+                animate x { duration: Theme.motion; easing: ease-out; }
+            }
+            FocusRing { w: parent.width; h: parent.height; active: focus-area.has-focus; radius: 10px; }
+        }
+    }
+}
+
+/// One value of a few. One stop for the Tab key: the arrows change the value.
+export component Segmented inherits Rectangle {
+    in property <int> layer: 0;
+    in property <[string]> options;
+    in property <int> selected;
+    in property <string> label;
+    /// The arrows only move the mark, and Enter chooses. For a choice that acts at once.
+    in property <bool> manual;
+    callback index-picked(int);
+    in property <bool> is-enabled: true;
+    property <int> current: selected;
+    height: Theme.shape.control;
+    border-radius: Theme.r-control;
+    background: Theme.c.raised;
+    border-width: 1px;
+    border-color: is-enabled ? Theme.c.border-strong : Theme.c.border;
+    accessible-role: radio-group;
+    accessible-label: label;
+    accessible-enabled: is-enabled;
+    function step(delta: int) {
+        current = (current + delta).clamp(0, options.length - 1);
+        if !manual && current != selected { index-picked(current); }
+    }
+    changed selected => { current = selected; }
+    keys := FocusScope {
+        enabled: root.is-enabled && root.layer == Theme.layer;
+        focus-on-click: false;
+        changed has-focus => {
+            current = selected;
+            if self.has-focus { Reached.show(root.absolute-position.x, root.absolute-position.y, root.height); }
+        }
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" {
+                if current != selected { index-picked(current); }
+                return accept;
+            }
+            if e.text == Key.RightArrow || e.text == Key.DownArrow { step(1); return accept; }
+            if e.text == Key.LeftArrow || e.text == Key.UpArrow { step(-1); return accept; }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for op[i] in options: Rectangle {
+            min-width: tx.preferred-width + 16px;
+            border-radius: max(0px, Theme.r-control - 2px);
+            background: i == selected ? (root.is-enabled ? Theme.c.accent : Theme.c.border) : t.has-hover ? Theme.hover : transparent;
+            accessible-role: radio-button;
+            accessible-label: op;
+            accessible-checkable: true;
+            accessible-checked: i == selected;
+            accessible-enabled: root.is-enabled;
+            accessible-action-default => { if root.is-enabled { index-picked(i); } }
+            t := TouchArea {
+                enabled: root.is-enabled;
+                mouse-cursor: root.is-enabled ? pointer : default;
+                clicked => { index-picked(i); }
+            }
+            tx := Text {
+                text: op;
+                color: !root.is-enabled ? Theme.c.muted : i == selected ? Theme.c.accent-on : Theme.c.text;
+                font-size: Theme.t-small;
+                font-weight: i == selected ? 600 : 400;
+            }
+            FocusRing {
+                w: parent.width;
+                h: parent.height;
+                active: keys.has-focus && i == current;
+                radius: max(0px, Theme.r-control - 2px);
+            }
+        }
+    }
+}
+
+export component TextField inherits Rectangle {
+    in property <int> layer: 0;
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> password;
+    in property <bool> is-enabled: true;
+    in property <bool> mono;
+    in-out property <string> content;
+    out property <bool> has-focus: text-input.has-focus;
+    property <bool> reveal;
+    callback submitted();
+    callback text-edited(string);
+    forward-focus: text-input;
+    min-height: Theme.shape.control + (label == "" ? 0px : 22px);
+    VerticalLayout {
+        spacing: 4px;
+        if label != "": Text {
+            text: label;
+            color: Theme.c.muted;
+            font-size: Theme.t-small;
+        }
+        frame := Rectangle {
+            height: Theme.shape.control;
+            border-radius: Theme.r-control;
+            background: Theme.field;
+            border-width: text-input.has-focus ? 2px : 1px;
+            border-color: text-input.has-focus ? Theme.c.accent : Theme.c.border-strong;
+            opacity: is-enabled ? 1.0 : 0.6;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: password ? 2px : 10px;
+                spacing: 4px;
+                Rectangle {
+                    clip: true;
+                    text-input := TextInput {
+                        width: 100%;
+                        height: 100%;
+                        text <=> root.content;
+                        changed has-focus => { if self.has-focus { Reached.show(root.absolute-position.x, root.absolute-position.y, root.height); } }
+                        enabled: is-enabled && layer == Theme.layer;
+                        input-type: password && !reveal ? InputType.password : InputType.text;
+                        color: Theme.c.text;
+                        font-size: Theme.t-body;
+                        font-family: mono ? Theme.mono-font : Theme.ui-font;
+                        vertical-alignment: center;
+                        single-line: true;
+                        selection-background-color: Theme.c.accent.with-alpha(0.35);
+                        selection-foreground-color: Theme.c.text;
+                        accessible-label: label != "" ? label : hint;
+                        // A password that was cleared must not come back with "undo".
+                        key-pressed(e) => {
+                            if password && e.modifiers.control && (e.text == "z" || e.text == "Z" || e.text == "y" || e.text == "Y") {
+                                return accept;
+                            }
+                            return reject;
+                        }
+                        accepted => { root.submitted(); }
+                        edited => { root.text-edited(self.text); }
+                    }
+                    if root.content == "" && !text-input.has-focus: Text {
+                        x: 0;
+                        text: hint;
+                        color: Theme.c.muted;
+                        font-size: Theme.t-body;
+                        vertical-alignment: center;
+                        height: 100%;
+                    }
+                }
+                if password: IconButton {
+                    layer: root.layer;
+                    y: (parent.height - self.height) / 2;
+                    side: max(24px, Theme.shape.control - 4px);
+                    glyph: reveal ? Icons.eye-off : Icons.eye;
+                    hint: reveal ? @tr("Hide password") : @tr("Show password");
+                    clicked => { reveal = !reveal; }
+                }
+            }
+        }
+    }
+    public function take-focus() { text-input.focus(); }
+    public function reset() { content = ""; reveal = false; }
+}
+
+export component SearchBox inherits Rectangle {
+    in property <int> layer: 0;
+    in property <string> hint: @tr("Search by name or IP");
+    in property <bool> is-enabled: true;
+    in-out property <string> content;
+    callback text-edited(string);
+    callback go-down();
+    /// Escape in an empty field.
+    callback dismissed();
+    forward-focus: text-input;
+    height: Theme.shape.control;
+    opacity: is-enabled ? 1.0 : 0.45;
+    border-radius: Theme.r-control;
+    background: Theme.field;
+    border-width: text-input.has-focus ? 2px : 1px;
+    border-color: text-input.has-focus ? Theme.c.accent : Theme.c.border-strong;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 4px;
+        spacing: 8px;
+        IconPath {
+            y: (parent.height - self.height) / 2;
+            d: Icons.search;
+            tone-color: Theme.c.muted;
+        }
+        Rectangle {
+            clip: true;
+            text-input := TextInput {
+                width: 100%;
+                height: 100%;
+                text <=> root.content;
+                enabled: root.is-enabled && layer == Theme.layer;
+                color: root.is-enabled ? Theme.c.text : Theme.c.muted;
+                font-size: Theme.t-body;
+                font-family: Theme.ui-font;
+                vertical-alignment: center;
+                single-line: true;
+                accessible-label: hint;
+                edited => { root.text-edited(self.text); }
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        if self.text == "" { root.dismissed(); } else { self.text = ""; root.text-edited(""); }
+                        return accept;
+                    }
+                    if e.text == Key.DownArrow { root.go-down(); return accept; }
+                    return reject;
+                }
+            }
+            if root.content == "": Text {
+                x: 0;
+                height: 100%;
+                text: hint;
+                color: Theme.c.muted;
+                font-size: Theme.t-body;
+                vertical-alignment: center;
+            }
+        }
+        if root.content != "": IconButton {
+            y: (parent.height - self.height) / 2;
+            side: max(24px, Theme.shape.control - 4px);
+            glyph: Icons.close;
+            hint: @tr("Clear search");
+            clicked => { root.content = ""; root.text-edited(""); text-input.focus(); }
+        }
+    }
+    public function take-focus() { text-input.focus(); }
+}
+
+/// The last samples of one number. It stretches to the space it gets.
+export component Sparkline inherits Path {
+    in property <string> series;
+    in property <color> tone-color: Theme.c.accent;
+    viewbox-width: 120;
+    viewbox-height: 32;
+    commands: series;
+    stroke: tone-color;
+    stroke-width: 1.5px;
+    fill: transparent;
+}
+
+/// The surface that groups content. In a flush theme it has no frame: the page draws the dividers.
+export component Panel inherits Rectangle {
+    background: Theme.panel;
+    border-radius: Theme.r-panel;
+    border-width: Theme.shape.flush ? 0px : 1px;
+    border-color: Theme.edge;
+}
+
+/// A hairline between two parts of a flush theme.
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.edge;
+}
+
+export component VerticalDivider inherits Rectangle {
+    width: 1px;
+    background: Theme.edge;
+}
+
+component DirectBar inherits Rectangle {
+    in property <Metric> m;
+    height: 5px;
+    HorizontalLayout {
+        spacing: m.direct-bar > 0 && m.relay-bar > 0 ? 2px : 0px;
+        if m.direct-bar > 0: Rectangle {
+            horizontal-stretch: m.direct-bar;
+            background: Theme.c.ok;
+        }
+        if m.relay-bar > 0: Rectangle {
+            horizontal-stretch: m.relay-bar;
+            background: Theme.c.info;
+        }
+    }
+}
+
+component MetricTile inherits Rectangle {
+    in property <string> label;
+    in property <Metric> m;
+    in property <bool> show-bar;
+    property <bool> monitor: Theme.shape.metrics == 3;
+    height: monitor ? 84px : 58px;
+    min-width: 0;
+    preferred-width: 1px;
+    horizontal-stretch: 1;
+    border-radius: Theme.r-panel;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.edge;
+    accessible-role: text;
+    accessible-label: label + ": " + m.value + ", " + m.caption;
+    VerticalLayout {
+        padding: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 8px;
+            name := Text {
+                text: label;
+                color: Theme.c.muted;
+                font-size: Theme.t-small;
+                overflow: elide;
+                horizontal-stretch: 0;
+            }
+            // In a narrow tile the name is worth more than half of a second text.
+            caption := Text {
+                visible: name.preferred-width + self.preferred-width + 32px <= root.width;
+                text: m.caption;
+                color: Theme.c.muted;
+                font-size: Theme.t-caption;
+                min-width: 0;
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            vertical-stretch: 1;
+            Text {
+                text: m.value;
+                color: m.available ? Theme.c.text : Theme.c.muted;
+                font-size: monitor ? 22px : Theme.t-metric;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                if !show-bar && m.series != "": Sparkline {
+                    x: parent.width - self.width;
+                    y: 2px;
+                    width: monitor ? parent.width : min(parent.width, 96px);
+                    height: parent.height - 4px;
+                    series: m.series;
+                }
+                if show-bar && m.available: DirectBar {
+                    x: parent.width - self.width;
+                    width: monitor ? parent.width : min(parent.width, 96px);
+                    y: (parent.height - self.height) / 2;
+                    m: root.m;
+                }
+            }
+        }
+    }
+}
+
+component MetricCell inherits HorizontalLayout {
+    in property <string> label;
+    in property <Metric> m;
+    in property <bool> with-caption: true;
+    spacing: 8px;
+    accessible-role: text;
+    accessible-label: label + ": " + m.value + ", " + m.caption;
+    Text {
+        text: label;
+        color: Theme.c.muted;
+        font-size: Theme.t-small;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        text: m.value;
+        color: m.available ? Theme.c.text : Theme.c.muted;
+        font-size: Theme.t-body;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    // Half of a caption says less than none.
+    if with-caption: Rectangle {
+        min-width: 0px;
+        preferred-width: 0px;
+        horizontal-stretch: 1;
+        caption := Text {
+            visible: self.preferred-width <= parent.width;
+            x: 0;
+            height: parent.height;
+            text: m.caption;
+            color: Theme.c.muted;
+            font-size: Theme.t-caption;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// A command to run in a terminal. It can be selected and copied.
+export component CommandLine inherits Rectangle {
+    in property <string> command;
+    height: 30px;
+    border-radius: Theme.r-control;
+    background: Theme.c.raised;
+    border-width: 1px;
+    border-color: Theme.c.border;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 3px;
+        spacing: 6px;
+        Text {
+            text: command;
+            color: Theme.c.text;
+            font-size: Theme.t-small;
+            font-family: Theme.mono-font;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            side: 24px;
+            glyph: Icons.copy;
+            hint: @tr("Copy the command");
+            clicked => { Ui.copy-text(command); }
+        }
+    }
+}
+
+/// The four numbers above the list. The theme decides how much room they take.
+export component MetricsArea inherits VerticalLayout {
+    in property <[string]> labels: [@tr("Members online"), @tr("Latency"), @tr("Traffic"), @tr("Direct connections")];
+    if Theme.shape.metrics == 0 || Theme.shape.metrics == 3: HorizontalLayout {
+        spacing: Theme.shape.gap;
+        MetricTile { label: labels[0]; m: Ui.metric-online; }
+        MetricTile { label: labels[1]; m: Ui.metric-latency; }
+        MetricTile { label: labels[2]; m: Ui.metric-traffic; }
+        MetricTile { label: labels[3]; m: Ui.metric-direct; show-bar: true; }
+    }
+    if Theme.shape.metrics == 1: Rectangle {
+        height: 36px;
+        background: Theme.panel;
+        HorizontalLayout {
+            for m[i] in [Ui.metric-online, Ui.metric-latency, Ui.metric-traffic, Ui.metric-direct]: Rectangle {
+                horizontal-stretch: 1;
+                preferred-width: 1px;
+                min-width: 0;
+                clip: true;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 12px;
+                    MetricCell { label: labels[i]; m: m; }
+                }
+                if i > 0: VerticalDivider {
+                    x: 0;
+                    y: 8px;
+                    height: parent.height - 16px;
+                }
+            }
+        }
+        Divider { y: parent.height - 1px; }
+    }
+    if Theme.shape.metrics == 2: Rectangle {
+        height: 26px;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 24px;
+            alignment: start;
+            for m[i] in [Ui.metric-online, Ui.metric-latency, Ui.metric-traffic, Ui.metric-direct]: MetricCell {
+                label: labels[i];
+                m: m;
+                with-caption: false;
+            }
+        }
+        Divider { y: parent.height - 1px; }
+    }
+}
+
+export component Banner inherits Rectangle {
+    in property <int> layer: 0;
+    in property <int> tone;
+    in property <string> content;
+    in property <string> detail;
+    in property <string> action;
+    callback act();
+    property <color> tone-color: Theme.tone(tone);
+    border-radius: Theme.r-control;
+    background: Theme.tint(tone-color);
+    border-width: 1px;
+    border-color: tone-color.with-alpha(0.5);
+    accessible-role: text;
+    accessible-label: content;
+    accessible-description: detail;
+    accessible-live-region: tone == 2 ? assertive : polite;
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 10px;
+        IconPath {
+            d: tone == 2 || tone == 1 ? Icons.warning : tone == 0 ? Icons.check : Icons.info;
+            tone-color: tone-color;
+            size: 18px;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+            Text {
+                text: content;
+                color: Theme.c.text;
+                font-size: Theme.t-body;
+                font-weight: 600;
+                wrap: word-wrap;
+                min-width: 0px;
+            }
+            if detail != "": Text {
+                text: detail;
+                color: Theme.c.muted;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+                min-width: 0px;
+            }
+        }
+        if action != "": ActionButton {
+            layer: root.layer;
+            horizontal-stretch: 0;
+            y: (parent.height - self.height) / 2;
+            content: action;
+            variant: 0;
+            button-height: min(28px, Theme.shape.control);
+            clicked => { root.act(); }
+        }
+    }
+}
+
+/// The answer to the last action. It takes the place of the line at the bottom of the window, so
+/// that it covers nothing.
+export component ToastLine inherits Rectangle {
+    in property <length> smallest: 24px;
+    min-height: smallest;
+    background: Theme.panel;
+    accessible-role: text;
+    accessible-label: Ui.toast;
+    accessible-live-region: polite;
+    Rectangle { background: Theme.tint(Theme.tone(Ui.toast-tone)); }
+    Divider { y: 0; background: Theme.tone(Ui.toast-tone); }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        // One line of text fits in the height of the line that it replaces.
+        padding-top: 2px;
+        padding-bottom: 2px;
+        Text {
+            text: Ui.toast;
+            color: Theme.c.text;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+            min-width: 0px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component LogoMark inherits Image {
+    in property <length> side: 24px;
+    width: side;
+    height: side;
+    source: @image-url("icon.svg");
+    accessible-role: none;
+}
+
+export component SessionMark inherits Image {
+    width: 28px;
+    height: 28px;
+    source: Ui.brand-mark;
+    accessible-role: none;
+}

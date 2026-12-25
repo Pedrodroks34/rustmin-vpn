@@ -1,0 +1,54 @@
+# Changelog
+
+This file lists the changes that matter to users.
+
+## 1.0.0
+
+The first public version. The packages 0.1.0-1 to 0.1.0-37 were for development and were never published. The list says what changed between them, for those who used one.
+
+### Before you use it
+
+- **No independent person has audited this program.** The cryptography and the login to the official service had a source review with AI assistance only. A review by a qualified person is still open.
+- No run of several hours was made with these programs, so slow growth of memory or failures that need hours are not excluded.
+- The packages are not signed.
+- Only x86_64 and one version of the official Windows client were tested. The [known limitations](README.md#known-limitations) and the [test results](docs/VALIDATION.md) say more.
+
+### Added
+
+- Native Linux daemon with login, join and leave of networks, and more than one network at the same time.
+- Direct connections over TCP and over UDP with ENET, and connections through the official relay.
+- Graphical interface with Full and Compact mode, tray icon, themes, and Portuguese and English texts.
+- Command line for basic control.
+- Choice of the transport for each peer, in the GUI and with `rustmin peer`.
+- Packages for Arch Linux, Debian, Ubuntu and Fedora, and a portable archive with an install and an uninstall script for other systems with systemd. The service is restricted.
+- `rustmin --version` and `rustmin-gui --version`.
+- Icons in fixed sizes, and the licences of the third-party code in every package.
+- The file `NOTICE` with the MIT notice of an earlier version of this project, in the source and in every package.
+- User, developer and security documentation.
+
+### Changed
+
+- The daemon restores the VPN after a restart if it was on, logs in without the GUI, and connects to the members of your networks by itself.
+- A connection over the relay tries the direct paths again a few times and changes to one that works.
+- Two computers with Rustmin VPN can connect to each other through the official relay. Before, only a connection to the Windows client worked there.
+- A connection that drops is tried again without a fixed number of attempts, with longer and longer pauses.
+- The program is now called Rustmin VPN. The commands are `rustmin` and `rustmin-gui`. The package, the service and the group are called `rustmin-vpn`, and the virtual interface is `rustmin0`. The package moves an existing device identity, copies the configuration and keeps the access of the members of the old group.
+- The device identity file is now called `identity`. An existing `identidade.txt` is renamed automatically.
+- An identity file with an invalid name or virtual address is refused.
+- The commands, options, help and texts of `rustmin` are in English. The development commands `registrar`, `conectar` and `entrar` are now `register`, `attach` and `join-session`, with the options `--data-dir`, `--name`, `--initiate` and `--enet-only`. The old names do not work.
+- The answers, errors and logs of the service are in English. The Portuguese interface shows them in Portuguese, and the English interface no longer shows Portuguese errors. For programs that read the socket: the list of connections calls the direct type `tcp`, not `direto`.
+- The CLI asks for the network password. `--password` still works, but it prints a warning.
+- The window was redesigned. It says for every member if there is a connection and which kind, and shows a number only when it was measured. All functions work with the keyboard. The themes differ in layout, not only in colour. It follows the fonts, the light or dark mode and the "less motion" setting of the desktop.
+- Deleting a network for all members needs a separate switch in the window. A power off in the window also wins while the VPN signs in again.
+- `rustmin` prints the line with its version only when it starts the service, and ends with an error if you have no access to the service.
+- The removal of the Arch package also turns off the start at boot.
+
+### Security
+
+- The socket of the service has mode 0660. Before, every user could open it, and the service then refused users outside the group `rustmin-vpn`. After you add a user to the group, that user must log out and in again.
+- An error in the configuration file names the line and no longer writes its content, which can be a password, to the log.
+- The debug output of commands and of the login and network messages hides passwords and keys. An error in the identity file no longer quotes its content.
+- Fragments of an ENet message that was overtaken are freed at once. Before, they stayed in memory until the connection ended.
+- Access that no login confirmed for one hour ends. Unused cryptographic code was removed.
+- Stricter checks for local access, peer identity, revocation, and the size of messages and queues.
+- The cryptography and the login to the official service had a source review with AI assistance only. No human cryptographer has reviewed them.

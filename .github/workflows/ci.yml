@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  daemon:
+    name: Daemon and CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Lint
+        run: scripts/lint.sh daemon
+      # One test needs a user namespace without privileges. Ubuntu blocks that by default. Only this temporary runner changes.
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Tests that need virtual interfaces return early here. The network job runs them.
+      - name: Test
+        run: scripts/test.sh backend
+      - name: Security, protocol and access tests
+        run: scripts/test.sh security
+      # Compiles the fuzz targets. A campaign needs a nightly toolchain and is started by hand.
+      - name: Fuzz targets
+        working-directory: fuzz
+        run: cargo check --locked
+
+  gui:
+    name: GUI
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: gui
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libfontconfig1-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - name: Format
+        working-directory: gui
+        run: cargo fmt -- --check
+      - name: Lint
+        run: scripts/lint.sh gui
+      - name: Test
+        run: scripts/test.sh gui
+      - name: Release build
+        working-directory: gui
+        run: cargo build --release --locked
+
+  network:
+    name: TAP and NAT tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Only on this temporary runner. The tests create their own namespaces and never use the real network.
+      - name: Prepare the runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends iproute2 iptables iputils-ping nftables uidmap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo modprobe tun
+          sudo chmod 0666 /dev/net/tun
+      - name: Test
+        run: scripts/test-network.sh
+      - name: Test the package migration
+        run: scripts/test.sh packaging
+
+  repository:
+    name: Documents and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Check links in the documents
+        run: python3 scripts/check_links.py .
+      - name: Check that no private file is tracked
+        run: python3 scripts/check_tree.py
+      - name: Check shell scripts
+        run: shellcheck --severity=warning scripts/*.sh packaging/*.sh packaging/archive/*.sh

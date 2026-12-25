@@ -1,0 +1,401 @@
+Connected with IP {}	Conectado com sucesso com IP {}
+ENET channel closed	canal ENET encerrado
+I/O error on the IPC socket: {}	erro de I/O no socket IPC: {}
+I/O error on the TAP interface: {}	erro de I/O na interface TAP: {}
+I/O error on the direct UDP connection: {}	erro de I/O na conexão direta UDP: {}
+I/O error on the direct connection: {}	erro de I/O na conexão direta: {}
+I/O error on the relay: {}	erro de E/S no relay: {}
+I/O error while configuring the network: {}	erro de I/O ao configurar a rede: {}
+I/O error: {}	erro de I/O: {}
+I/O failure on the connection: {}	falha de I/O na conexão: {}
+IPC answer of {} bytes is over the limit of {}	resposta IPC de {} bytes excede o limite de {}
+IPC answer payload of {} bytes is over the limit of {}	conteúdo da resposta IPC de {} bytes excede o limite de {}
+IPC command payload of {} bytes is over the limit of {}	conteúdo do comando IPC de {} bytes excede o limite de {}
+IPC command too large	comando IPC grande demais
+IPC handshake too short: expected 25 bytes, received {}	handshake IPC curto demais: esperado 25 bytes, recebido {}
+Invalid NID	NID inválido
+Invalid command: {}	Comando inválido: {}
+Invalid network name: use up to 64 characters, without control characters	Nome da rede inválido: use até 64 caracteres, sem caracteres de controle
+Joined network '{}'	Entrou na rede '{}' com sucesso
+MOCK active: no real data of the service was read	MOCK ativo: nenhum dado real do serviço foi lido
+Member is no longer an administrator of the network	Membro rebaixado de administrador na rede
+Member is now an administrator of the network	Membro promovido a administrador na rede
+Member removed from the network	Membro removido da rede
+Network '{}' created and confirmed by the server	Rede '{}' criada e confirmada pelo servidor
+Network {} deleted	Rede {} excluída
+NewConnection for rid {} does not match the request {}	NewConnection para rid {} não corresponde ao pedido {}
+NewConnection with a secret of {} bytes (expected {}..={})	NewConnection com segredo de {} bytes (esperado {}..={})
+NewConnection with cid zero	NewConnection com cid zero
+OpenSSL I/O error: {}	erro de I/O do OpenSSL: {}
+Peer {} added	Peer {} adicionado
+Peer {} removed	Peer {} removido
+Peer {} — {}	Par {} — {}
+RSA PKCS#1 v1.5 decryption failed: {}	decifragem RSA PKCS#1 v1.5 falhou: {}
+RSA PKCS#1 v1.5 encryption failed: {}	cifragem RSA PKCS#1 v1.5 falhou: {}
+SH blob without an index record	blob SH sem registro de índice
+SH of the network: {}	SH da rede: {}
+SIOCGIFFLAGS failed: {}	SIOCGIFFLAGS falhou: {}
+SIOCGIFHWADDR failed: {}	SIOCGIFHWADDR falhou: {}
+SIOCSIFADDR failed: {}	SIOCSIFADDR falhou: {}
+SIOCSIFFLAGS failed: {}	SIOCSIFFLAGS falhou: {}
+SIOCSIFHWADDR failed: {}	SIOCSIFHWADDR falhou: {}
+SIOCSIFMTU failed: {}	SIOCSIFMTU falhou: {}
+SIOCSIFNETMASK failed: {}	SIOCSIFNETMASK falhou: {}
+TCP connection failed: {}	conexão TCP falhou: {}
+The NID of the network is not available in the current state of the server	NID da rede indisponível no estado atual do servidor
+The VPN is off	Desconectado com sucesso
+The VPN is off: turn it on before you join or create a network	A VPN está desligada: ligue antes de entrar ou criar uma rede
+The connection could not be started: an attempt to connect to rid {} is already running	Falha ao iniciar a conexão: já há uma tentativa de conexão em curso para o rid {}
+The connection could not be started: {}	Falha ao iniciar a conexão: {}
+The control session changed while joining	Sessão de controle mudou durante a entrada
+The control session is not available	Sessão de controle indisponível
+The daemon is already connected	Daemon já está conectado
+The identity of this device could not be obtained: {}	Falha ao obter a identidade deste dispositivo: {}
+The interface name '{}' is over the limit IFNAMSIZ	o nome da interface '{}' excede o limite IFNAMSIZ
+The member could not be made a normal member	Falha ao rebaixar membro
+The member could not be made an administrator	Falha ao promover membro
+The member could not be removed	Falha ao remover membro
+The name of the network must not be empty	Nome da rede não pode ser vazio
+The network could not be deleted: {}	Falha ao excluir rede: {}
+The network could not be joined: error {}	Falha ao entrar na rede: erro {}
+The network could not be joined: {}	Falha ao entrar na rede: {}
+The network is already active	A rede já está ativa
+The password of the network must have at least 6 characters	A senha da rede deve conter pelo menos 6 caracteres
+The password of the network must not be empty	Senha da rede não pode ser vazia
+The peer link could not be established: {}	Falha ao estabelecer par de peer: {}
+The process answering on this socket is not the VPN service. Nothing was sent to it.	O processo que atende neste socket não é o serviço da VPN. Nada foi enviado a ele.
+The server confirmed that this device left	Saída confirmada pelo servidor
+The server created the network, but the control session changed before it was registered here; it appears again when you join it	O servidor criou a rede, mas a sessão de controle mudou antes do registro local; ela volta a aparecer ao entrar de novo
+The server did not confirm that this device left: {}	O servidor não confirmou a saída: {}
+The server did not confirm the new network in time; it may have been created anyway: {}	O servidor não confirmou a criação da rede a tempo; ela pode ter sido criada mesmo assim: {}
+The server refused to create the network: {}	O servidor recusou a criação da rede: {}
+There is no control connection	Conexão de controle não estabelecida
+UDP candidates from the server given to the UDP path	candidatos UDP do servidor entregues ao caminho UDP
+UDP path failed	caminho UDP falhou
+UDP path without a usable nonce; giving up	caminho UDP sem nonce utilizável; desistindo
+UDP punch too short: expected {} bytes, received {}	punch UDP muito curto: esperado {} bytes, recebido {}
+Unexpected answer from the server to the new network	Resposta inesperada do servidor à criação da rede
+VIP {} already belongs to another node	o VIP {} já pertence a outro nó
+a second op 11 in the same session: the attempt ends (§8.3)	um segundo op 11 na mesma sessão: a tentativa aborta (§8.3)
+accept peer: {}	aceitar par: {}
+address of the listener: {}	endereço do listener: {}
+an answer of {} bytes is over the limit	resposta de {} bytes excede o limite
+an attempt to connect to rid {} is already running	já há uma tentativa de conexão em curso para o rid {}
+another daemon already answers on {}	outro serviço já responde em {}
+attempt cancelled	tentativa cancelada
+attempt to connect to the peer ended	tentativa de peer encerrada
+attempt: {}	tentativa: {}
+channel closed	canal fechado
+character that is not ASCII	caractere fora de ASCII
+cipher library failure	falha da biblioteca de cifra
+command not supported	comando não suportado
+companion is zero	companion zerado
+confirmation of the memberships	confirmação das associações
+connect {}: {}	conectar {}: {}
+connection request without a NewConnection from the server	pedido de servidor sem NewConnection do servidor
+control key: {}	chave de controle: {}
+control session failed: the server ended the session: {}	sessão de controle falhou: sessão encerrada pelo servidor: {}
+control session failed: {}	sessão de controle falhou: {}
+credencial too large	credencial grande demais
+cryptographic library failure	falha da biblioteca criptográfica
+damaged power state could not be set aside	o estado de energia danificado não pôde ser separado
+data plane changed during the negotiation	o plano de dados mudou durante a negociação
+degenerate hash	hash degenerado
+direct connection preamble too short: expected {} bytes, received {}	preâmbulo de conexão direta muito curto: esperado {} bytes, recebido {}
+encryption error: {}	erro de criptografia: {}
+end of the stream between records	fim do fluxo entre registros
+expected 4 octets, received {}	esperado 4 octetos, recebido {}
+expected a TAP interface without PI or VNET headers	esperada uma interface TAP sem cabeçalhos PI ou VNET
+expected a companion of 16 bytes, received {}	companion esperado com 16 bytes, recebido {}
+file too large	arquivo grande demais
+frame outside 14..={} bytes: {}	quadro fora de 14..={} bytes: {}
+handshake magic {}, expected 0x4	magic do handshake {}, esperado 0x4
+handshake refused: {}	handshake recusado: {}
+handshake with {} bytes, expected 25	handshake com {} bytes, esperado 25
+identity not available: {}	identidade indisponível: {}
+identity not found: run `rustmin register` first	identidade não encontrada: rode `rustmin register` antes
+idle timeout of the control session	timeout de ociosidade na sessão de controle
+incompatible version of the IPC handshake: expected {}, received {}	versão incompatível do handshake IPC: esperado {}, recebido {}
+incomplete TAP write: {} of {}	escrita TAP incompleta: {} de {}
+incomplete record at the deadline	registro incompleto no prazo
+invalid IP: {}	IP inválido: {}
+invalid IPC magic: expected 0x{}, received 0x{}	magic IPC inválido: esperado 0x{}, recebido 0x{}
+invalid SRP group	grupo SRP inválido
+invalid TAP descriptor	descritor TAP inválido
+invalid address of the server of the peer: {}	endereço do servidor do par inválido: {}
+invalid command	comando inválido
+invalid constants in the RSA plaintext	constantes do plaintext RSA inválidas
+invalid digit	dígito inválido
+invalid format of the PKCS#1 block	formato do bloco PKCS#1 inválido
+invalid frame	quadro inválido
+invalid hex: {}	hex inválido: {}
+invalid identity format: {}	formato de identidade inválido: {}
+invalid mac	mac inválido
+invalid marker: expected {}, received {}	marcador inválido: esperado {}, recebido {}
+invalid network name: {}	nome de rede inválido: {}
+invalid nome	nome inválido
+invalid nonce: expected {}, received another one	nonce inválido: esperado {}, recebido outro
+invalid octet: {}	octeto inválido: {}
+invalid operation in the current state: {}	operação inválida no estado atual: {}
+invalid preamble	preâmbulo inválido
+invalid preamble signature: expected {}, received {}	assinatura de preâmbulo inválida: esperado {}, recebido {}
+invalid punch marker: {}	marcador de punch inválido: {}
+invalid purpose: {}	propósito inválido: {}
+invalid record length	tamanho do registro inválido
+invalid record padding	preenchimento do registro inválido
+invalid record size	tamanho de registro inválido
+invalid relay ticket: {}	ticket do relay inválido: {}
+invalid rid	rid inválido
+invalid size of the RSA block: expected {}, received {}	tamanho do bloco RSA inválido: esperado {}, recebido {}
+invalid size of the decrypted plaintext: expected {}, received {}	tamanho de plaintext decifrado inválido: esperado {}, recebido {}
+invalid size of the secret (expected {}, received {})	tamanho do segredo inválido (esperado {}, recebido {})
+invalid version	versão inválida
+it starts when one of the running attempts ends	ele começa quando uma das tentativas em curso terminar
+join step without an SH blob	passo de entrada sem blob SH
+joining the network was refused: error {}	entrada na rede recusada: erro {}
+key of the server of the peer: {}	chave do servidor do par: {}
+legada too large	credencial legada grande demais
+limit of {} peer links reached	limite de {} conexões com peers atingido
+listen on {}: {}	escutar {}: {}
+local UDP candidates announced in op 28	candidatos UDP locais anunciados no op 28
+login not available	anexação indisponível
+malformed SH message	mensagem SH malformada
+malformed frames	quadros malformados
+malformed hello: expected type=1 parameter=2 ticket=256 bytes	hello malformado: esperado tipo=1 parâmetro=2 ticket=256 bytes
+malformed keepalive	keepalive malformado
+malformed message from the server: discarded (§8.6)	mensagem do servidor malformada: descartada (§8.6)
+malformed message from the server: {}	mensagem do servidor malformada: {}
+malformed pairing answer: 0x010001DF expected	resposta de pareamento malformada: 0x010001DF esperado
+malformed service	serviço malformado
+manual peer refused: only the server authorizes peers	par manual recusado: só o servidor autoriza pares
+mapped endpoint from the server	endpoint mapeado do servidor
+mapped endpoint without IPv4	endpoint mapeado sem IPv4
+negotiation task: {}	tarefa de negociação: {}
+network interface '{}' not found	interface de rede '{}' não encontrada
+network response received during creation did not match the request	a resposta recebida durante a criação da rede não corresponde ao pedido
+no SID from the login complete (op 21): the preamble needs SID ≠ 0 (§4.3)	sem SID do login complete (op 21): o preâmbulo exige SID ≠ 0 (§4.3)
+no TCP candidates from the server	sem candidatos TCP do servidor
+no answer from the server to the heartbeat	heartbeat sem resposta do servidor
+no commands	sem comandos
+no companion	companion ausente
+no credencial	credencial ausente
+no current server material for rid {}	nenhum material vigente do servidor para rid {}
+no data in ENET	sem dados no ENET
+no data plane: turn the interface on	plano de dados ausente: ligue a interface
+no direct candidate and no relay	nenhum candidato direto e nenhum relay
+no nome	nome ausente
+no path confirmed the channel: {}	nenhum caminho confirmou o canal: {}
+no peer after the registration	par ausente após registro
+no peer credentials	sem credenciais do cliente
+no permission (CAP_NET_ADMIN or root is needed): {}	sem permissão (é preciso CAP_NET_ADMIN ou root): {}
+no permission for the TAP interface: root or the capability CAP_NET_ADMIN is needed ({})	sem permissão para a interface TAP: é preciso root ou a capacidade CAP_NET_ADMIN ({})
+no random bytes from the system	o sistema não forneceu bytes aleatórios
+no relay offer	sem oferta de relay
+no rid	rid ausente
+no servidor	servidor ausente
+no valid answer from the server to the heartbeat	heartbeat sem resposta válida do servidor
+no vip	vip ausente
+not authorized	não autorizado
+not found	não encontrado
+nothing written in the preamble answer	nada escrito na resposta do preâmbulo
+odd number of hex digits	número ímpar de dígitos hex
+old command without effect on the server: use the command with the NID of the network	comando legado sem efeito no servidor: use o comando com o NID da rede
+output buffer too short for an SH message	buffer de saída curto demais para uma mensagem SH
+own rid unknown: the control session has not given it yet	rid próprio desconhecido: a sessão de controle ainda não o deu
+peer admission changed	a admissão do peer mudou
+peer authentication failed: {}	autenticação do peer falhou: {}
+peer closed	peer fechou
+peer handshake refused: {}	handshake de peer recusado: {}
+peer handshake: {}	handshake de peer: {}
+peer link refused: {}	par de peer recusado: {}
+peer link {} disconnected	par de peer {} desconectado
+peer link {} established in the data plane	par de peer {} estabelecido no plano de dados
+peer link {} is not in the data plane	par de peer {} não está no plano de dados
+peer listener active on {} for rid {}, waiting for the connection of the peer; no peer is connected yet	listener de par ativo em {} para rid {}, aguardando a conexão do peer; nenhum par foi estabelecido ainda
+peer {} connected through {}	par {} conectado pelo servidor pelo caminho {}
+peer {} has no VIP in the roster	o par {} não tem VIP no roster
+peer {} has no server in the roster	o par {} não tem servidor no roster
+peer {} has no server in the roster: no address for the purpose 5 session	o par {} não tem servidor no roster: sem endereço para a sessão de propósito 5
+peer {} is already connected	o par {} já está conectado
+peer {} is already registered	o par {} já está registrado
+peer {} is not a member of any current network	o par {} não é membro de nenhuma rede atual
+peer {} is not authorized in the official roster	par {} não autorizado no roster oficial
+peer {} is not in the roster of the network	o par {} não está no roster da rede
+port zero in the punch: the remote or the local port is zero	porta zero no punch: porta_remota ou porta_local é zero
+protocol: {}	protocolo: {}
+public value outside of the domain (0 < x < N, u ≠ 0)	valor público fora do domínio (0 < x < N, u ≠ 0)
+punch deadline	prazo do punch
+punch: no endpoint	punch: sem endpoint
+purpose 5 login: {}	login de propósito 5: {}
+purpose 5 session: {}	sessão de propósito 5: {}
+random draw: {}	sorteio: {}
+read from the server: {}	leitura do servidor: {}
+record buffers are too small	buffers de registro pequenos demais
+record checksum mismatch	checksum do registro não confere
+record refused: {}	registro recusado: {}
+redirect to {}	redirecionamento para {}
+relay request without a relay offer from the server	pedido de relay sem OfertaRelay do servidor
+relay request without the cid of the negotiation	pedido de relay sem cid da negociação
+relay runtime: {}	runtime do relay: {}
+relay {} did not pair: {}	relay {} não pareou: {}
+reliable command without sentTime	comando confiável sem sentTime
+repeated field: {}	campo repetido: {}
+request id out of range	id de requisição fora do intervalo
+request to connect to peer {} accepted; {}	pedido de conexão do par {} aceito; {}
+secret has {} bytes (expected {}..={})	o segredo tem {} bytes (esperado {}..={})
+secret outside of 6..=1024 bytes: {}	segredo fora de 6..=1024 bytes: {}
+send op 22: {}	enviar op 22: {}
+send op 2: {}	enviar op 2: {}
+send the purpose 5 login: {}	enviar login de propósito 5: {}
+serialization error: {}	erro de serialização: {}
+server material used up for rid {}	material do servidor consumido para rid {}
+service refused	serviço recusado
+short datagram: {}	datagrama curto: {}
+short record	registro curto
+socket clone: {}	clone do socket: {}
+the ENET queue is full	a fila do ENET está cheia
+the IPC listener is not initialized	o listener IPC não foi inicializado
+the TAP descriptor needs O_NONBLOCK	o descritor TAP precisa de O_NONBLOCK
+the TAP interface did not open: there is no data plane	interface TAP não abriu: sem plano de dados
+the TAP interface is not initialized	a interface TAP não foi inicializada
+the TAP write timed out	tempo esgotado na escrita TAP
+the VPN is off	a VPN está desligada
+the VPN was turned off	a VPN foi desligada
+the VPN was turned off before it was completely on	a VPN foi desligada antes de terminar de ligar
+the VPN was turned off, but the choice was not saved, and it can come back when the service starts again: {}	a VPN foi desligada, mas a escolha não foi guardada e ela pode voltar quando o serviço reiniciar: {}
+the answer came before the proof of the server	resposta de entrada antes da prova do servidor
+the answer is over {} bytes	resposta excede {} bytes
+the attempt has no path left	tentativa esgotada
+the attempt to connect to peer {} was cancelled	a tentativa de conexão com o par {} foi cancelada
+the channel ended	o canal foi encerrado
+the channel ended after an earlier error	o canal foi encerrado depois de um erro anterior
+the chosen transport is only available when dialing	o transporte escolhido só funciona quando este dispositivo inicia a conexão
+the connection to the server of the peer was refused: {}	conexão com o servidor do par recusada: {}
+the control channel is not active	canal de controle inativo
+the control connection is closed for good	conexão de controle permanentemente fechada
+the control connection is not active or not encrypted (current state: {})	conexão de controle não está ativa/cifrada (estado atual: {})
+the control session changed	a sessão de controle mudou
+the control session is not available	a sessão de controle não está disponível
+the control session was ended (op 16)	a sessão de controle foi encerrada (op 16)
+the credential is too short (expected at least 6 bytes, received {})	credencial curta (esperado pelo menos 6 bytes, recebido {})
+the daemon is stopping	o daemon está encerrando
+the data plane is not running	plano de dados não operacional
+the device file /dev/net/tun was not found: {}	o arquivo de dispositivo /dev/net/tun não foi encontrado: {}
+the directory {} is not safe for the IPC socket: its owner must be this user or root, and other users must not be able to write to it	o diretório {} não é seguro para o socket IPC: o dono deve ser este usuário ou o root, e outros usuários não podem escrever nele
+the echo of the marker does not match	eco do marcador não confere
+the expected offer for rid {} is no longer current	a oferta esperada para rid {} deixou de estar vigente
+the id derived from '{}' is already in use by the network '{}'	o id derivado de '{}' já está em uso pela rede '{}'
+the id derived from '{}' is already in use by the network '{}': two different names give the same id because network_id_from_name drops the high byte of each UTF-16 unit. Leave '{}' first, and then you can join.	o id derivado de '{}' já está em uso pela rede '{}': dois nomes distintos derivam o mesmo id porque network_id_from_name descarta o byte alto de cada unidade UTF-16. Saindo de '{}' primeiro, a entrada fica livre.
+the identity directory must not be a symlink	diretório de identidade não pode ser symlink
+the identity file could not be read or written: {}	erro ao ler/escrever arquivo de identidade: {}
+the identity file is too large	arquivo de identidade grande demais
+the identity is not a regular file	identidade não é um arquivo regular
+the identity of the control session does not match the plane	a identidade da sessão de controle não corresponde ao plano
+the interface could not be configured: {}	a interface não pôde ser configurada: {}
+the interface {} did not get the MAC {} derived from the VIP	a interface {} não ficou com o MAC {} derivado do VIP
+the internal state of the daemon is not available	estado interno do daemon indisponível
+the ioctl TUNSETIFF failed: {}	o ioctl TUNSETIFF falhou: {}
+the limit of {} peers is reached	limite de {} peers atingido
+the negotiation continues, and the list of peers shows its progress	a negociação continua, e a lista de peers mostra o andamento
+the negotiation is already running	a negociação já está em andamento
+the network was confirmed before the proof of the server	rede confirmada antes da prova do servidor
+the offer of the server is for another rid: {} instead of {}	a oferta do servidor é de outro rid: {} em vez de {}
+the other side of the IPC socket disconnected early	o outro lado do socket IPC desconectou antes da hora
+the other side refused the connection	outro lado rejeitou a conexão
+the pairing timed out	tempo esgotado no pareamento
+the peer handshake task failed: {}	tarefa do handshake de peer falhou: {}
+the peer handshake took more than {} s	handshake de peer excedeu {} s
+the peer has already started the connection and the negotiation is running	o par já começou a conexão e a negociação está em andamento
+the peer has no server in the roster	par sem servidor no roster
+the peer lost network authorization	o peer perdeu a autorização da rede
+the peer refused the direct UDP connection	conexão direta UDP recusada pelo peer
+the preamble answer would not fit in the queue	resposta do preâmbulo não caberia na fila
+the process that answers at {} is not the Rustmin VPN service (uid {})	o processo que atende em {} não é o serviço do Rustmin VPN (uid {})
+the purpose 5 session gave no offer in {}	a sessão de propósito 5 não trouxe a oferta em {}
+the purpose 5 session was ended (op 16)	a sessão de propósito 5 foi encerrada (op 16)
+the purpose 5 session was refused: {}	sessão de propósito 5 recusada: {}
+the race is over	corrida encerrada
+the read stopped before the record: {}	leitura interrompida antes do registro: {}
+the received preamble does not meet the conditions of §4.6	preâmbulo recebido não satisfaz as condições de §4.6
+the relay offer for cid {} does not match the request {}	OfertaRelay para cid {} não corresponde ao pedido {}
+the relay refused the pairing: type={}	pareamento recusado pelo relay: tipo={}
+the request is over {} bytes	requisição excede {} bytes
+the search for public networks is not implemented	busca de redes públicas não implementada
+the server did not offer the connection	o servidor não ofereceu a conexão
+the server ended the session	sessão encerrada pelo servidor
+the server redirected to {}	servidor redirecionou para {}
+the server refused the SH proof: wrong password	servidor recusou a prova SH: senha incorreta
+the server refused the connection (op 44)	o servidor recusou a conexão (op 44)
+the server refused the connection to the peer (op 44)	o servidor recusou a conexão com o par (op 44)
+the server refused the registration	registro recusado pelo servidor
+the server refused to let this device in: status {}	entrada recusada pelo servidor: status {}
+the server refused: this identity is the last administrator of the network; it only disappears from the list when you delete the network	o servidor recusou a saída: esta identidade é o último administrador da rede; só excluindo a rede ela deixa a lista
+the service did not answer in time	o serviço não respondeu no prazo
+the service ended the connection before the answer: {}	o serviço encerrou a conexão antes da resposta: {}
+the service is not available at {}	serviço indisponível em {}
+the service is not available at {}: {}	serviço indisponível em {}: {}
+the service refused the connection of this user	o serviço recusou a conexão deste usuário
+this user has no permission to use the service	este usuário não tem permissão para usar o serviço
+the session did not get online: no snapshot with the own VIP was received	sessão de anexação não ficou online: snapshot com VIP próprio não recebido
+the socket {} belongs to uid {}, which is neither the Rustmin VPN service nor this user	o socket {} pertence ao uid {}, que não é o serviço do Rustmin VPN nem este usuário
+no permission to use {}: only members of the group rustmin-vpn can control the VPN. After you add your user to the group, log out and in again	sem permissão para usar {}: só membros do grupo rustmin-vpn podem controlar a VPN. Depois de adicionar seu usuário ao grupo, saia da sessão e entre de novo
+the configuration {} cannot be read	a configuração {} não pode ser lida
+the configuration {} is not valid near line {}	a configuração {} não é válida perto da linha {}
+the service at {} closed the connection: this user may not control the VPN, or too many programs use it	o serviço em {} fechou a conexão: este usuário não pode controlar a VPN, ou programas demais a estão usando
+the time for the attempt is over	tempo da tentativa esgotado
+the time for the relay is over	prazo do relay excedido
+the transport {} is not part of the mode {}	transporte {} fora do modo {}
+the user closed this connection	você encerrou esta conexão
+the virtual interface failed	a interface virtual falhou
+there are {} expected peers, the maximum is {}; wait until one expires or is accepted	há {} pares esperados, o máximo de {}; espere a expiração ou o aceite
+there is already a pending offer for rid {}: a second offer for the same rid is refused and does not replace the first one	já existe oferta pendente para rid {}: uma segunda oferta para o mesmo rid é recusada em vez de sobrescrever a primeira
+there is no peer listener	sem listener de par
+this device has no identity yet	este dispositivo ainda não tem identidade
+timeout on the direct UDP connection	timeout na conexão direta UDP
+timeout on the direct connection	timeout na conexão direta
+timeout while joining the network	tempo esgotado esperando a entrada na rede
+timeout while waiting for the confirmation	tempo esgotado aguardando confirmação de gestão
+timeout while waiting for the confirmation of the new network	tempo esgotado aguardando confirmação da criação
+timeout while waiting for the registration	tempo esgotado esperando o registro
+too many clients	clientes demais
+too many commands	comandos demais
+too many pending messages from the server	mensagens pendentes demais do servidor
+too many redirects (spec 01 §10.2: at most 3)	redirecionamentos demais (spec 01 §10.2: no máximo 3)
+transport mode of peer {}: {}	modo de transporte do par {}: {}
+transport mode of peer {}: {}; the current connection ({}) stays until the new one is authenticated	modo de transporte do par {}: {}; a conexão atual ({}) continua até a nova autenticar
+transport: {}	transporte: {}
+truncated IPC answer (< 4 bytes)	resposta IPC truncada (< 4 bytes)
+truncated IPC answer payload: expected {}, available {}	conteúdo da resposta IPC truncado: esperado {}, disponível {}
+truncated IPC buffer (< 6 bytes)	buffer IPC truncado (< 6 bytes)
+truncated IPC command payload: expected {}, available {}	conteúdo do comando IPC truncado: esperado {}, disponível {}
+truncated command	comando truncado
+truncated data	dados truncados
+truncated record	registro truncado
+try_clone of the socket: {}	try_clone do socket: {}
+unexpected SH index from the server: {}	índice SH inesperado do servidor: {}
+unexpected answer to the state request	resposta inesperada ao consultar o estado
+unexpected control message in state {}: op={}	mensagem de controle inesperada no estado {}: op={}
+unexpected message from the server: op={}	mensagem inesperada do servidor: op={}
+unknown	desconhecido
+unknown IPC command code: 0x{}	código de comando IPC desconhecido: 0x{}
+unknown identity	identidade desconhecida
+unknown transport: {}	transporte desconhecido: {}
+unknown version {}	versão desconhecida {}
+valid punch from an IP that is not a candidate	punch válido de IP fora dos candidatos
+verifier longer than the group	verificador maior que o grupo
+vip outside of 26.0.0.0/8	vip fora de 26.0.0.0/8
+weak password (less than 6 bytes §8.5)	senha fraca (menos de 6 bytes §8.5)
+wrong M1 or M2 proof	prova M1 ou M2 incorreta
+wrong checksum	checksum errado
+wrong confirmation	confirmação errada
+wrong guid	guid errado
+wrong identity	identidade errada
+wrong marker	marcador errado
+wrong rendezvous checksum: received {}	checksum de rendezvous errado: recebido {}
+wrong rid	rid errado
+{} at column {}	{} na coluna {}
+{} exists and is not a socket	{} existe e não é um socket
+{} records without the offer: giving up	{} registros sem a oferta: desistindo
+{}: no address	{}: sem endereço
+{}: the server refused: {}	{}: o servidor recusou: {}
+{}: unexpected answer from the server	{}: resposta inesperada do servidor

@@ -1,0 +1,26 @@
+#!/usr/bin/make -f
+# Rust comes from rustup or from the distribution, in the version that Cargo.lock needs. The older
+# distributions do not have it, so it is not in Build-Depends.
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+export CARGO_TARGET_DIR ?= $(CURDIR)/target
+
+%:
+	dh $@ --buildsystem=none
+
+override_dh_auto_build:
+	packaging/compile.sh fetch
+	packaging/compile.sh build
+
+override_dh_auto_install:
+	LICENSE_DIR=share/doc/rustmin-vpn packaging/install-files.sh $(CARGO_TARGET_DIR)/release debian/rustmin-vpn
+	rm debian/rustmin-vpn/usr/share/doc/rustmin-vpn/LICENSE
+
+# The names of the documents stay, because the documents link to each other.
+override_dh_installchangelogs:
+	dh_installchangelogs --exclude=CHANGELOG.md
+
+override_dh_compress:
+	dh_compress --exclude=.md
+
+# postinst and prerm handle the account and the service. What debhelper generates depends on its version.
+override_dh_installsystemd:

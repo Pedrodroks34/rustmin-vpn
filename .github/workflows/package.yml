@@ -1,0 +1,62 @@
+name: Packages
+
+# Builds the packages and tests them for inspection. It never publishes or signs anything.
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths: ["packaging/**", "assets/**", "scripts/generate_notices.py", "**/Cargo.lock", ".github/workflows/package.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build ${{ matrix.format }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The images are not pinned: the package managers need current signing keys and package lists.
+          - format: arch
+            image: archlinux:base-devel
+            setup: pacman -Syu --noconfirm --needed git rust python openssl-3 fontconfig libxkbcommon libxkbcommon-x11 libglvnd wayland libx11 libxcursor libxi libxrandr dbus hicolor-icon-theme ttf-dejavu
+          # Debian 12 has the oldest C library that the packages support.
+          - format: deb
+            image: debian:12
+            setup: apt-get update && apt-get install --yes --no-install-recommends ca-certificates curl git build-essential debhelper pkg-config libssl-dev libfontconfig-dev python3
+          - format: archive
+            image: debian:12
+            setup: apt-get update && apt-get install --yes --no-install-recommends ca-certificates curl git build-essential pkg-config libssl-dev libfontconfig-dev python3
+          - format: rpm
+            image: fedora:44
+            setup: dnf --assumeyes install git cargo rust gcc rpm-build systemd-rpm-macros openssl-devel fontconfig-devel desktop-file-utils python3 bsdtar findutils
+    container: ${{ matrix.image }}
+    steps:
+      - name: Install build tools
+        run: ${{ matrix.setup }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Debian 12 has an older Rust than the interface needs.
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        if: matrix.image == 'debian:12'
+      - name: Build
+        run: |
+          useradd --create-home builder
+          chown -R builder:builder .
+          mkdir -p target/dist && chown builder:builder target target/dist
+          as_builder() { runuser -u builder -- env HOME=/home/builder CARGO_HOME=/home/builder/.cargo RUSTUP_HOME="${RUSTUP_HOME:-/home/builder/.rustup}" PATH="$PATH" "$@"; }
+          if [ -d "$HOME/.rustup" ]; then chmod a+rx "$HOME" && export RUSTUP_HOME="$HOME/.rustup" && chmod -R a+rX "$HOME/.rustup" "$HOME/.cargo"; fi
+          as_builder packaging/build.sh ${{ matrix.format }}
+          as_builder packaging/build.sh verify
+          as_builder packaging/build.sh checksums
+        shell: bash
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: package-${{ matrix.format }}
+          path: target/dist/*
+          retention-days: 7
+          if-no-files-found: error

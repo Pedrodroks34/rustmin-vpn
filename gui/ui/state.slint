@@ -1,0 +1,135 @@
+import { ListRow, Metric, PeerDetails, ActivityItem, GraphNodeItem, GraphLabel, ThemePreview, Identity, StatusInfo, Notice, DialogState, ServiceProblem, Shortcut } from "types.slint";
+
+export global Ui {
+    in-out property <int> mode;
+    in-out property <int> page;
+    in property <Identity> identity;
+    in property <image> brand-mark;
+    in property <Metric> metric-online;
+    in property <Metric> metric-latency;
+    in property <Metric> metric-traffic;
+    in property <Metric> metric-direct;
+    in property <StatusInfo> status-info;
+    in property <Notice> notice;
+    in property <[ListRow]> list-rows;
+    /// 0 rows, 1 loading, 2 no service, 3 no network, 4 nothing found, 5 nobody connected,
+    /// 6 the networks are not known without a session.
+    in property <int> list-empty-state;
+    /// The row that the keyboard is on.
+    in property <int> list-cursor;
+    in property <bool> list-cursor-is-peer;
+    in property <string> list-cursor-label;
+    in property <int> list-scroll-request;
+    in property <bool> all-collapsed;
+    in property <ServiceProblem> service;
+    in-out property <string> search;
+    in property <bool> connected-only;
+    in property <bool> show-offline;
+    in property <PeerDetails> detail;
+    in property <[ActivityItem]> recent;
+    in property <[ActivityItem]> activity;
+    in property <int> activity-filter;
+    in property <string> peer-filter-name;
+    in property <[GraphNodeItem]> graph-nodes;
+    in property <[GraphLabel]> graph-labels;
+    in property <string> graph-direct-edges;
+    in property <string> graph-relay-edges;
+    in property <int> graph-empty-state;
+    in property <int> graph-version;
+    /// From the centre to the last ring, in units of the map.
+    in property <float> graph-extent: 260;
+    in property <[ThemePreview]> themes;
+    in property <int> theme;
+    in property <int> scheme;
+    in property <int> language;
+    in property <int> startup-mode;
+    in property <bool> remember-size;
+    in property <bool> minimize-to-tray;
+    in property <bool> close-to-tray;
+    in property <bool> notifications;
+    in property <bool> diagnostics;
+    in property <bool> measure-latency;
+    in property <int> interval-index;
+    in property <string> socket;
+    in property <string> socket-error;
+    in property <bool> reduce-transparency;
+    in property <bool> reduce-motion;
+    in property <string> version;
+    in property <bool> tray-available;
+    in property <DialogState> dialog;
+    out property <[Shortcut]> shortcuts: [
+        { keys: "Ctrl+1  Ctrl+2  Ctrl+3", action: @tr("Networks, Activity, Settings") },
+        { keys: "Ctrl+F", action: @tr("Search members") },
+        { keys: "Ctrl+J", action: @tr("Join a network") },
+        { keys: "Ctrl+N", action: @tr("Create a network") },
+        { keys: "Ctrl+Shift+P", action: @tr("Turn the VPN on or off") },
+        { keys: "Ctrl+Shift+M", action: @tr("Switch between full and compact mode") },
+        { keys: "↑ ↓ ← →", action: @tr("Move in the list, open and close a network") },
+        { keys: "Shift+F10", action: @tr("Actions for the selected row") },
+        { keys: "Ctrl+C", action: @tr("Copy the IP of the selected member") },
+        { keys: "Esc", action: @tr("Close a dialog or clear the search") },
+        { keys: "F1", action: @tr("Keyboard shortcuts") },
+    ];
+    in property <string> toast;
+    in property <int> toast-tone;
+    in property <bool> compact-search;
+    in-out property <int> search-focus-counter;
+    /// Ctrl+F on another page: the search field takes the keyboard when its page appears.
+    in-out property <bool> search-on-arrival;
+    in-out property <int> list-focus-counter;
+    /// After their dialogs, the keyboard goes back to "Create" (1) or "Join" (2).
+    in-out property <int> opener;
+    in-out property <int> opener-focus-counter;
+
+    callback toggle-power();
+    callback switch-mode();
+    callback go-to-page(int);
+    callback copy-text(string);
+    /// Selects a member, or closes the details of the selected one.
+    callback select-peer(string);
+    callback show-peer(string);
+    callback connect(string);
+    callback disconnect(string);
+    callback measure(string);
+    callback choose-transport(string, int);
+    callback confirm-transport();
+    callback toggle-network(string);
+    callback expand-all(bool);
+    callback search-edited(string);
+    callback list-focused();
+    callback list-point(int);
+    callback list-move(int);
+    callback list-open(int);
+    callback list-copy();
+    callback connected-filter-changed(bool);
+    callback show-offline-changed(bool);
+    callback open-create();
+    callback open-join();
+    callback open-leave(string);
+    callback confirm-create(string, string, string);
+    callback confirm-join(string, string);
+    /// With `true` when the user ticked that the network is deleted for everyone.
+    callback confirm-leave(bool);
+    callback close-dialog();
+    callback theme-changed(int);
+    callback scheme-changed(int);
+    /// The window changed between dark and light, also by the choice of the desktop.
+    callback scheme-switched();
+    callback language-changed(int);
+    callback startup-mode-changed(int);
+    callback preference-toggled(string, bool);
+    callback interval-changed(int);
+    callback socket-changed(string);
+    callback socket-reset();
+    callback activity-filter-selected(int);
+    callback activity-peer-selected(string);
+    callback activity-clear();
+    callback notice-act();
+    callback confirm-power-cycle();
+    callback retry();
+    callback quit-app();
+    callback show-in-networks(string);
+    callback show-compact-search(bool);
+    callback open-shortcuts();
+    callback open-about();
+}

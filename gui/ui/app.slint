@@ -1,0 +1,240 @@
+import { Palette } from "std-widgets.slint";
+import { Theme, Icons, Brand } from "theme.slint";
+import { Ui } from "state.slint";
+import { Header, StatusBar, NetworksPage } from "full.slint";
+import { Compact } from "compact.slint";
+import { ActivityPage } from "activity.slint";
+import { SettingsPage } from "settings.slint";
+import { DialogLayer } from "dialogs.slint";
+import { ToastLine } from "widgets.slint";
+export { Ui, Theme }
+
+export component MainWindow inherits Window {
+    title: Brand.name;
+    icon: @image-url("icon.svg");
+    background: Theme.backdrop;
+    default-font-size: Theme.t-body;
+    default-font-family: Theme.ui-font;
+    min-width: Ui.mode == 0 ? 760px : 300px;
+    min-height: Ui.mode == 0 ? 520px : 380px;
+    max-width: Ui.mode == 0 ? 100000px : 460px;
+    preferred-width: Ui.mode == 0 ? 1180px : 340px;
+    preferred-height: Ui.mode == 0 ? 760px : 480px;
+    forward-focus: shortcuts;
+    property <int> dialog-kind: Ui.dialog.kind;
+    property <int> last-dialog;
+    changed dialog-kind => {
+        if dialog-kind == 0 {
+            Theme.layer = 0;
+            shortcuts.focus();
+            // The keyboard goes back to where the dialog was opened: a row of the list, or one of
+            // the two buttons above it. The compact window has these only in its menus.
+            if Ui.mode == 1 || Ui.page == 0 {
+                if last-dialog == 3 || last-dialog == 7 || (last-dialog <= 2 && Ui.mode == 1) {
+                    if Ui.list-empty-state == 0 { Ui.list-focus-counter += 1; }
+                } else if last-dialog == 1 || last-dialog == 2 {
+                    Ui.opener = last-dialog;
+                    Ui.opener-focus-counter += 1;
+                }
+            }
+        }
+        last-dialog = dialog-kind;
+    }
+    function give-focus() {
+        if Ui.dialog.kind != 0 { dialog.take-focus(); } else if !Ui.search-on-arrival { shortcuts.focus(); }
+    }
+    property <int> current-page: Ui.page;
+    changed current-page => { give-focus(); }
+    property <int> current-mode: Ui.mode;
+    changed current-mode => { give-focus(); }
+    init => { shortcuts.focus(); }
+    property <bool> toast-in-line: Ui.toast != "" && Ui.dialog.kind == 0;
+    property <bool> is-dark: Theme.is-dark;
+    changed is-dark => { Ui.scheme-switched(); }
+
+    /// The scroll bars and the menus of the widget library follow the scheme of the window.
+    public function apply-scheme(scheme: int) {
+        Theme.scheme = scheme;
+        Palette.color-scheme = scheme == 0 ? ColorScheme.unknown : scheme == 1 ? ColorScheme.dark : ColorScheme.light;
+    }
+    public function clear-passwords() { dialog.clear-passwords(); }
+    public function copy-to-clipboard(t: string) {
+        clipboard-buffer.text = t;
+        clipboard-buffer.select-all();
+        clipboard-buffer.copy();
+        clipboard-buffer.text = "";
+    }
+    clipboard-buffer := TextInput {
+        x: 0;
+        y: 0;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        enabled: false;
+        accessible-role: none;
+    }
+    public function reset-dialog() { dialog.reset-all(); }
+
+    shortcuts := FocusScope {
+        // It has nothing to show for the keyboard, so the Tab key passes it.
+        focus-on-tab-navigation: false;
+        // The dialog has the keyboard. This is for the case that nothing in it could take it.
+        KeyBinding {
+            keys: @keys(Escape);
+            enabled: Ui.dialog.kind != 0;
+            activated => { dialog.close(); }
+        }
+        KeyBinding {
+            keys: @keys(Control + Shift + M);
+            enabled: Ui.dialog.kind == 0;
+            activated => { Ui.switch-mode(); }
+        }
+        KeyBinding {
+            keys: @keys(Control + Shift + P);
+            enabled: Ui.dialog.kind == 0 && Ui.identity.can-toggle-power;
+            activated => { Ui.toggle-power(); }
+        }
+        KeyBinding {
+            keys: @keys(Control + "1");
+            enabled: Ui.dialog.kind == 0 && Ui.mode == 0;
+            activated => { Ui.go-to-page(0); }
+        }
+        KeyBinding {
+            keys: @keys(Control + "2");
+            enabled: Ui.dialog.kind == 0 && Ui.mode == 0;
+            activated => { Ui.go-to-page(1); }
+        }
+        KeyBinding {
+            keys: @keys(Control + "3");
+            enabled: Ui.dialog.kind == 0 && Ui.mode == 0;
+            activated => { Ui.go-to-page(2); }
+        }
+        KeyBinding {
+            keys: @keys(Control + F);
+            enabled: Ui.dialog.kind == 0;
+            activated => {
+                if Ui.mode == 1 {
+                    Ui.show-compact-search(true);
+                } else if Ui.page == 0 {
+                    Ui.search-focus-counter += 1;
+                } else {
+                    Ui.go-to-page(0);
+                    // A field that cannot be used does not take the keyboard.
+                    Ui.search-on-arrival = Ui.identity.usable;
+                }
+            }
+        }
+        KeyBinding {
+            keys: @keys(Control + N);
+            enabled: Ui.dialog.kind == 0 && Ui.identity.powered;
+            activated => { Ui.open-create(); }
+        }
+        KeyBinding {
+            keys: @keys(F1);
+            enabled: Ui.dialog.kind == 0;
+            activated => { Ui.open-shortcuts(); }
+        }
+        KeyBinding {
+            keys: @keys(Control + J);
+            enabled: Ui.dialog.kind == 0 && Ui.identity.powered;
+            activated => { Ui.open-join(); }
+        }
+        if Ui.mode == 0: VerticalLayout {
+            Header { window-width: root.width; }
+            if Ui.page == 0: NetworksPage {
+                vertical-stretch: 1;
+                window-width: root.width;
+                window-height: root.height;
+            }
+            if Ui.page == 1: ActivityPage { vertical-stretch: 1; window-width: root.width; }
+            if Ui.page == 2: SettingsPage { vertical-stretch: 1; }
+            if !toast-in-line: StatusBar { }
+            if toast-in-line: ToastLine { }
+        }
+        if Ui.mode == 1: Compact { }
+    }
+    dialog := DialogLayer { visible: Ui.dialog.kind != 0; }
+    // Over a dialog the answer floats, because the line at the bottom is behind it.
+    if Ui.toast != "" && !toast-in-line: Rectangle {
+        x: Ui.mode == 0 ? parent.width - self.width - 24px : (parent.width - self.width) / 2;
+        y: parent.height - self.height - 36px;
+        accessible-role: text;
+        accessible-label: Ui.toast;
+        accessible-live-region: polite;
+        width: min(Ui.mode == 0 ? 340px : parent.width - 24px, t.preferred-width + 32px);
+        height: max(32px, t.preferred-height + 14px);
+        border-radius: Theme.r-control;
+        background: Theme.c.raised;
+        border-width: 1px;
+        border-color: Theme.tone(Ui.toast-tone);
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000050;
+        t := Text {
+            width: parent.width - 24px;
+            text: Ui.toast;
+            color: Theme.c.text;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    // Slint registers a visible icon at once and waits for the answer of the desktop, before the
+    // window is there. The controller first asks whether the desktop answers, and then shows it.
+    visible: false;
+    in property <image> mark: @image-url("icon.svg");
+    in property <string> state-label;
+    in property <string> address;
+    in property <bool> powered;
+    in property <bool> can-toggle-power;
+    in property <bool> window-visible;
+    in property <bool> full-mode;
+    in property <string> hint;
+    callback toggle-window();
+    callback switch-mode();
+    callback copy-address();
+    callback toggle-power();
+    callback open-settings();
+    callback quit();
+    icon: mark;
+    title: Brand.name;
+    tooltip: hint;
+    clicked => { toggle-window(); }
+    Menu {
+        MenuItem {
+            title: state-label;
+            enabled: false;
+        }
+        MenuItem {
+            title: address != "" ? @tr("Copy IP {}", address) : @tr("Copy IP");
+            enabled: address != "";
+            activated => { copy-address(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: window-visible ? @tr("Hide window") : @tr("Show window");
+            activated => { toggle-window(); }
+        }
+        MenuItem {
+            title: full-mode ? @tr("Switch to compact mode") : @tr("Switch to full mode");
+            activated => { switch-mode(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: powered ? @tr("Turn VPN off") : @tr("Turn VPN on");
+            enabled: can-toggle-power;
+            activated => { toggle-power(); }
+        }
+        MenuItem {
+            title: @tr("Settings");
+            activated => { open-settings(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: @tr("Quit");
+            activated => { quit(); }
+        }
+    }
+}

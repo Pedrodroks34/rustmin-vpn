@@ -1,0 +1,64 @@
+[Unit]
+Description=Rustmin VPN daemon
+Documentation=file:///usr/share/doc/rustmin-vpn/README.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/rustmin --config /etc/rustmin-vpn/config.toml start
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+
+User=rustmin-vpn
+Group=rustmin-vpn
+StateDirectory=rustmin-vpn
+StateDirectoryMode=0700
+RuntimeDirectory=rustmin-vpn
+RuntimeDirectoryMode=0755
+Environment=RUSTMIN_SOCKET=/run/rustmin-vpn/daemon.sock
+Environment=RUSTMIN_IPC_GROUP=rustmin-vpn
+Environment=RUST_LOG=info
+SyslogLevelPrefix=no
+
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+DeviceAllow=/dev/net/tun rw
+DevicePolicy=closed
+PrivateDevices=no
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateIPC=yes
+NoExecPaths=/
+# The program, and the directories where distributions keep the loader and the libraries.
+ExecPaths=/usr/bin/rustmin /usr/lib -/usr/lib64 -/lib -/lib64
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+LimitCORE=0
+LimitNOFILE=4096
+TasksMax=1024
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

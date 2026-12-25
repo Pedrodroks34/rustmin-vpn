@@ -1,0 +1,408 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Ui } from "state.slint";
+import { GraphNodeItem } from "types.slint";
+import { IconPath, Glyph, IconButton, ActionButton, Chip, TooltipBody, Panel, Divider, VerticalDivider } from "widgets.slint";
+import { ActivityItemView } from "events.slint";
+
+component GraphNodeView inherits Rectangle {
+    in property <GraphNodeItem> node;
+    in property <bool> label-visible;
+    in property <bool> current;
+    /// False where the symbols are too close to each other for the mouse.
+    in property <bool> clickable: true;
+    callback picked();
+    width: 24px;
+    height: 24px;
+    accessible-role: button;
+    accessible-label: node.name + ", " + node.label + (node.latency != "" ? ", " + node.latency : "");
+    accessible-action-default => { picked(); }
+    touch := TouchArea {
+        mouse-cursor: clickable ? pointer : default;
+        clicked => { if clickable { root.picked(); } }
+    }
+    Glyph {
+        state: node.state;
+        size: 16px;
+        opacity: node.dimmed ? 0.7 : 1.0;
+    }
+    if node.selected || current: Rectangle {
+        border-radius: 12px;
+        border-width: 2px;
+        border-color: current ? Theme.c.text : Theme.c.accent;
+    }
+    if label-visible || touch.has-hover || node.selected || current: Rectangle {
+        y: 24px;
+        x: (parent.width - self.width) / 2;
+        width: l.preferred-width;
+        height: 18px;
+        border-radius: Theme.r-badge;
+        background: Theme.c.raised;
+        l := HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 4px;
+            Text {
+                text: node.name;
+                max-width: 96px;
+                color: node.dimmed ? Theme.c.muted : Theme.c.text;
+                font-size: Theme.t-caption;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if node.extra != "": Text {
+                text: node.extra;
+                color: Theme.c.muted;
+                font-size: Theme.t-caption;
+                vertical-alignment: center;
+            }
+        }
+    }
+    Tooltip { TooltipBody { content: node.name + "\n" + node.label + (node.latency != "" ? ", " + node.latency : ""); } }
+}
+
+/// A name on the map. Its base keeps the lines and the rings away from the letters.
+component OnMap inherits Rectangle {
+    in property <string> content;
+    in property <color> tone-color;
+    width: min(160px, t.preferred-width + 8px);
+    height: 18px;
+    border-radius: Theme.r-badge;
+    background: Theme.solid;
+    t := Text {
+        width: parent.width - 8px;
+        text: content;
+        color: tone-color;
+        font-size: Theme.t-small;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+}
+
+component LegendLine inherits HorizontalLayout {
+    in property <string> label;
+    in property <int> look;
+    spacing: 6px;
+    Rectangle {
+        width: 20px;
+        height: 12px;
+        if look == 0: Rectangle { height: 2px; background: Theme.c.ok; }
+        if look == 1: HorizontalLayout {
+            spacing: 3px;
+            for i in 3: Rectangle { y: (parent.height - 2px) / 2; width: 5px; height: 2px; background: Theme.c.info; }
+        }
+        if look == 2: Glyph { state: 2; size: 12px; }
+    }
+    Text { text: label; color: Theme.c.muted; font-size: Theme.t-caption; vertical-alignment: center; }
+}
+
+/// This computer in the centre, connected members around it, the others farther away.
+export component Graph inherits Panel {
+    /// Beside the list, without controls and without the list of symbols.
+    in property <bool> small;
+    in-out property <float> zoom: 1.0;
+    in-out property <length> pan-x;
+    in-out property <length> pan-y;
+    property <float> smallest: 0.25;
+    property <bool> has-map: Ui.graph-empty-state <= 1;
+    property <length> cx: self.width / 2 + pan-x;
+    property <length> cy: self.height / 2 + pan-y;
+    property <length> drag-x;
+    property <length> drag-y;
+    property <bool> dragging;
+    property <int> cursor;
+    clip: true;
+    public function fit-view() {
+        pan-x = 0;
+        pan-y = 0;
+        // The names of the networks stand outside the last ring and need the same room at each zoom.
+        zoom = max(smallest, min(1.5, min(self.width - (small ? 24px : 96px), self.height - (small ? 24px : 104px)) / (2 * Ui.graph-extent * 1px)));
+    }
+    function pick(rid: string) {
+        Ui.show-peer(rid);
+        if !small { Ui.activity-peer-selected(rid); }
+    }
+    property <int> version: Ui.graph-version;
+    changed version => { fit-view(); }
+    changed width => { fit-view(); }
+    changed height => { fit-view(); }
+    init => { fit-view(); }
+    accessible-role: groupbox;
+    accessible-label: @tr("Map of connections");
+    keys := FocusScope {
+        focus-on-click: false;
+        enabled: has-map && Theme.layer == 0;
+        key-pressed(e) => {
+            if e.text == Key.RightArrow || e.text == Key.DownArrow {
+                cursor = min(cursor + 1, Ui.graph-nodes.length - 1);
+                return accept;
+            }
+            if e.text == Key.LeftArrow || e.text == Key.UpArrow { cursor = max(cursor - 1, 0); return accept; }
+            if e.text == "\n" || e.text == " " {
+                if cursor < Ui.graph-nodes.length { pick(Ui.graph-nodes[cursor].rid); }
+                return accept;
+            }
+            if e.text == "+" { zoom = min(2.0, zoom + 0.25); return accept; }
+            if e.text == "-" { zoom = max(smallest, zoom - 0.25); return accept; }
+            if e.text == "0" { fit-view(); return accept; }
+            return reject;
+        }
+    }
+    TouchArea {
+        enabled: has-map && !small;
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                dragging = true;
+                drag-x = self.mouse-x - pan-x;
+                drag-y = self.mouse-y - pan-y;
+            } else if ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel {
+                dragging = false;
+            }
+        }
+        moved => {
+            if dragging {
+                pan-x = self.mouse-x - drag-x;
+                pan-y = self.mouse-y - drag-y;
+            }
+        }
+        scroll-event(ev) => {
+            if ev.modifiers.control {
+                zoom = max(smallest, min(2.0, zoom + (ev.delta-y > 0 ? 0.25 : -0.25)));
+                return accept;
+            }
+            return reject;
+        }
+    }
+    if has-map && Theme.shape.side-map: Rectangle {
+        // Rings of the monitoring theme. They stand for the groups of members, not for a distance.
+        for r in [120, 200, 260]: Rectangle {
+            width: 2 * r * zoom * 1px;
+            height: self.width;
+            x: cx - self.width / 2;
+            y: cy - self.width / 2;
+            border-radius: self.width / 2;
+            border-width: 1px;
+            border-color: Theme.edge;
+        }
+    }
+    if has-map: Rectangle {
+        x: cx - 320px * zoom;
+        y: cy - 320px * zoom;
+        width: 640px * zoom;
+        height: 640px * zoom;
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 640;
+            viewbox-height: 640;
+            commands: Ui.graph-direct-edges;
+            stroke: Theme.c.ok;
+            stroke-width: small ? 1.5px : 2px;
+            fill: transparent;
+        }
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 640;
+            viewbox-height: 640;
+            commands: Ui.graph-relay-edges;
+            stroke: Theme.c.info;
+            stroke-width: small ? 1.5px : 2px;
+            fill: transparent;
+        }
+    }
+    if has-map: Rectangle {
+        x: cx - 8px;
+        y: cy - 8px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.c.accent;
+        Rectangle {
+            x: -4px;
+            y: -4px;
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            border-width: 2px;
+            border-color: Theme.c.accent.with-alpha(0.35);
+        }
+        if !small: OnMap {
+            x: (parent.width - self.width) / 2;
+            y: 22px;
+            content: @tr("You");
+            tone-color: Theme.c.text;
+        }
+    }
+    // Each name stands outside the last ring, at the place that `graph` in Rust gives.
+    for r in (Ui.graph-empty-state == 0 && !small ? Ui.graph-labels : []): OnMap {
+        property <bool> left: r.x < 320;
+        property <length> wanted-x: cx + (r.x - 320) * zoom * 1px + r.across - self.width / 2;
+        property <length> wanted-down: (r.y - 320) * zoom * 1px + r.down;
+        // Where the map is too narrow for the name beside the last ring, the name goes along the
+        // edge until the ring leaves room for it. The buttons are at the top right and the legend
+        // is at the bottom left, so a name goes up on the left and down on the right.
+        property <bool> up: wanted-down < (left ? 60px : -60px);
+        x: wanted-x.clamp(8px, max(8px, root.width - self.width - (up ? 48px : 8px)));
+        property <float> aside: max(0px, left ? cx - self.x - self.width : self.x - cx) / 1px;
+        property <float> ring: Ui.graph-extent * zoom;
+        property <length> free: sqrt(max(0, ring * ring - aside * aside)) * 1px + (up ? 20px : 42px);
+        property <length> down: self.x == wanted-x ? wanted-down : up ? min(wanted-down, -free) : max(wanted-down, free);
+        y: (cy + down - self.height / 2).clamp(8px, max(8px, root.height - self.height - (left ? 78px : 8px)));
+        content: r.name;
+        tone-color: Theme.c.muted;
+    }
+    for n[i] in (Ui.graph-empty-state == 0 ? Ui.graph-nodes : []): GraphNodeView {
+        x: cx + (n.x - 320) * zoom * 1px - 12px;
+        y: cy + (n.y - 320) * zoom * 1px - 12px;
+        node: n;
+        label-visible: !small && zoom >= n.name-zoom;
+        current: keys.has-focus && i == cursor;
+        clickable: !small || Ui.graph-nodes.length <= 100;
+        picked => { cursor = i; pick(n.rid); }
+    }
+    if Ui.graph-empty-state == 1: Text {
+        y: cy + 60px;
+        width: parent.width - 24px;
+        text: @tr("No members in your networks yet");
+        color: Theme.c.muted;
+        font-size: Theme.t-body;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    if !has-map: VerticalLayout {
+        padding: 24px;
+        alignment: center;
+        spacing: 12px;
+        Text {
+            text: Ui.graph-empty-state == 3 ? Ui.service.heading
+                : Ui.identity.wanted ? @tr("The map appears after the connection to the server.")
+                : @tr("Turn the VPN on to see your connections.");
+            color: Theme.c.text;
+            font-size: Theme.t-body;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if Ui.graph-empty-state == 3: Text {
+            text: Ui.service.body;
+            color: Theme.c.muted;
+            font-size: Theme.t-small;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if Ui.graph-empty-state == 3 || !Ui.identity.wanted: HorizontalLayout {
+            alignment: center;
+            ActionButton {
+                content: Ui.graph-empty-state == 3 ? @tr("Retry now") : @tr("Turn on");
+                variant: Ui.graph-empty-state == 3 ? 1 : 0;
+                is-enabled: Ui.graph-empty-state == 3 || Ui.identity.can-toggle-power;
+                clicked => { if Ui.graph-empty-state == 3 { Ui.retry(); } else { Ui.toggle-power(); } }
+            }
+        }
+    }
+    if has-map && !small: VerticalLayout {
+        x: parent.width - 36px;
+        y: 8px;
+        width: 28px;
+        spacing: 4px;
+        IconButton {
+            side: 28px;
+            glyph: Icons.zoom-in;
+            hint: @tr("Zoom in");
+            is-enabled: zoom < 2.0;
+            clicked => { zoom = min(2.0, zoom + 0.25); }
+        }
+        IconButton {
+            side: 28px;
+            glyph: Icons.zoom-out;
+            hint: @tr("Zoom out");
+            is-enabled: zoom > smallest;
+            clicked => { zoom = max(smallest, zoom - 0.25); }
+        }
+        IconButton {
+            side: 28px;
+            glyph: Icons.target;
+            hint: @tr("Fit to view");
+            clicked => { fit-view(); }
+        }
+    }
+    if has-map && !small: VerticalLayout {
+        x: 12px;
+        y: parent.height - self.preferred-height - 12px;
+        spacing: 4px;
+        LegendLine { look: 0; label: @tr("Direct"); }
+        LegendLine { look: 1; label: @tr("Relay"); }
+        LegendLine { look: 2; label: @tr("Not connected"); }
+    }
+    if keys.has-focus: Rectangle {
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: Theme.c.accent;
+    }
+}
+
+export component ActivityPage inherits Rectangle {
+    in property <length> window-width;
+    HorizontalLayout {
+        padding: Theme.shape.pad;
+        spacing: Theme.shape.gap;
+        Graph { horizontal-stretch: 1; min-width: 320px; }
+        Panel {
+            width: (window-width * 0.36).clamp(320px, 420px);
+            if Theme.shape.flush: VerticalDivider { x: 0; }
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                HorizontalLayout {
+                    Text {
+                        text: @tr("Activity");
+                        color: Theme.c.text;
+                        font-size: Theme.t-title;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    IconButton {
+                        side: 28px;
+                        glyph: Icons.clear;
+                        hint: @tr("Clear this list");
+                        is-enabled: Ui.activity.length > 0;
+                        clicked => { Ui.activity-clear(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for f[i] in [@tr("All"), @tr("Connections"), @tr("Networks"), @tr("Errors")]: Chip {
+                        content: f;
+                        active: Ui.activity-filter == i;
+                        clicked => { Ui.activity-filter-selected(i); }
+                    }
+                }
+                if Ui.peer-filter-name != "": HorizontalLayout {
+                    alignment: start;
+                    Chip {
+                        content: Ui.peer-filter-name + "  ×";
+                        hint: @tr("Show everyone");
+                        active: true;
+                        clicked => { Ui.activity-peer-selected(""); }
+                    }
+                }
+                if Ui.activity.length == 0: Text {
+                    vertical-stretch: 1;
+                    text: Ui.activity-filter != 0 || Ui.peer-filter-name != "" ? @tr("Nothing matches this filter.") : @tr("No activity yet.");
+                    color: Theme.c.muted;
+                    font-size: Theme.t-small;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                if Ui.activity.length > 0: ListView {
+                    vertical-stretch: 1;
+                    for item in Ui.activity: ActivityItemView { item: item; }
+                }
+            }
+        }
+    }
+}

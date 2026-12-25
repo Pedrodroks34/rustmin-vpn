@@ -1,0 +1,541 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: pt_BR\n"
+
+msgid "Map of connections"
+msgstr "Mapa de conexões"
+
+msgid "You"
+msgstr "Você"
+
+msgid "No members in your networks yet"
+msgstr "Ainda não há membros nas suas redes"
+
+msgid "The map appears after the connection to the server."
+msgstr "O mapa aparece depois da conexão com o servidor."
+
+msgid "Turn the VPN on to see your connections."
+msgstr "Ligue a VPN para ver suas conexões."
+
+msgid "Retry now"
+msgstr "Tentar agora"
+
+msgid "Turn on"
+msgstr "Ligar"
+
+msgid "Zoom in"
+msgstr "Aproximar"
+
+msgid "Zoom out"
+msgstr "Afastar"
+
+msgid "Fit to view"
+msgstr "Ajustar à tela"
+
+msgid "Direct"
+msgstr "Direta"
+
+msgid "Relay"
+msgstr "Relay"
+
+msgid "Not connected"
+msgstr "Não conectado"
+
+msgid "Activity"
+msgstr "Atividade"
+
+msgid "Clear this list"
+msgstr "Limpar esta lista"
+
+msgid "All"
+msgstr "Todos"
+
+msgid "Connections"
+msgstr "Conexões"
+
+msgid "Networks"
+msgstr "Redes"
+
+msgid "Errors"
+msgstr "Erros"
+
+msgid "Show everyone"
+msgstr "Mostrar todos"
+
+msgid "Nothing matches this filter."
+msgstr "Nada corresponde a este filtro."
+
+msgid "No activity yet."
+msgstr "Nenhuma atividade ainda."
+
+msgid "Copy IP {}"
+msgstr "Copiar IP {}"
+
+msgid "Copy IP"
+msgstr "Copiar IP"
+
+msgid "Hide window"
+msgstr "Ocultar janela"
+
+msgid "Show window"
+msgstr "Mostrar janela"
+
+msgid "Switch to compact mode"
+msgstr "Mudar para o modo compacto"
+
+msgid "Switch to full mode"
+msgstr "Mudar para o modo completo"
+
+msgid "Turn VPN off"
+msgstr "Desligar a VPN"
+
+msgid "Turn VPN on"
+msgstr "Ligar a VPN"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Quit"
+msgstr "Fechar aplicativo"
+
+msgid "Settings…"
+msgstr "Ajustes…"
+
+msgid "Open full mode"
+msgstr "Abrir modo completo"
+
+msgid "Join network…"
+msgstr "Entrar em rede…"
+
+msgid "Create network…"
+msgstr "Criar rede…"
+
+msgid "Find a member"
+msgstr "Buscar um membro"
+
+msgid "Connected only"
+msgstr "Só conectados"
+
+msgid "Hide offline"
+msgstr "Ocultar offline"
+
+msgid "Expand all"
+msgstr "Expandir todas"
+
+msgid "Collapse all"
+msgstr "Recolher todas"
+
+msgid "Keyboard shortcuts"
+msgstr "Atalhos de teclado"
+
+msgid "About Rustmin VPN"
+msgstr "Sobre o Rustmin VPN"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Network"
+msgstr "Rede"
+
+msgid "Help"
+msgstr "Ajuda"
+
+msgid "Open full mode (Ctrl+Shift+M)"
+msgstr "Abrir modo completo (Ctrl+Shift+M)"
+
+msgid "Close search"
+msgstr "Fechar busca"
+
+msgid "Close"
+msgstr "Fechar"
+
+msgid "Network name"
+msgstr "Nome da rede"
+
+msgid "Password"
+msgstr "Senha"
+
+msgid "Confirm password"
+msgstr "Confirmar senha"
+
+msgid "Passwords don't match"
+msgstr "As senhas não conferem"
+
+msgid "Hide"
+msgstr "Ocultar"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Creating…"
+msgstr "Criando…"
+
+msgid "Create network"
+msgstr "Criar rede"
+
+msgid "Joining…"
+msgstr "Entrando…"
+
+msgid "Join network"
+msgstr "Entrar em rede"
+
+msgid "Deleting…"
+msgstr "Excluindo…"
+
+msgid "Delete network"
+msgstr "Excluir rede"
+
+msgid "Leaving…"
+msgstr "Saindo…"
+
+msgid "Leave network"
+msgstr "Sair da rede"
+
+msgid "Pages"
+msgstr "Páginas"
+
+msgid "Switch to compact mode (Ctrl+Shift+M)"
+msgstr "Mudar para o modo compacto (Ctrl+Shift+M)"
+
+msgid "Waiting for the VPN service…"
+msgstr "Aguardando o serviço da VPN…"
+
+msgid "You're not in any network yet."
+msgstr "Você ainda não está em nenhuma rede."
+
+msgid "Turn the VPN on to join or create a network."
+msgstr "Ligue a VPN para entrar em uma rede ou criar uma."
+
+msgid "Your networks appear here after the connection to the server."
+msgstr "Suas redes aparecem aqui depois da conexão com o servidor."
+
+msgid "The list of your networks is on its way."
+msgstr "A lista das suas redes está a caminho."
+
+msgid "Turn the VPN on to see your networks."
+msgstr "Ligue a VPN para ver suas redes."
+
+msgid "No members match \"{}\"."
+msgstr "Nenhum membro corresponde a \"{}\"."
+
+msgid "Nobody is connected right now."
+msgstr "Ninguém está conectado agora."
+
+msgid "Clear search"
+msgstr "Limpar busca"
+
+msgid "Close details"
+msgstr "Fechar detalhes"
+
+msgid "Address unknown"
+msgstr "Endereço desconhecido"
+
+msgid "Last error"
+msgstr "Último erro"
+
+msgid "Connecting…"
+msgstr "Conectando…"
+
+msgid "Connect"
+msgstr "Conectar"
+
+msgid "Disconnecting…"
+msgstr "Desconectando…"
+
+msgid "Disconnect"
+msgstr "Desconectar"
+
+msgid "Measuring…"
+msgstr "Medindo…"
+
+msgid "Measure latency"
+msgstr "Medir latência"
+
+msgid "Latency"
+msgstr "Latência"
+
+msgid "Received"
+msgstr "Recebido"
+
+msgid "Sent"
+msgstr "Enviado"
+
+msgid "Member of"
+msgstr "Membro de"
+
+msgid "Connection type"
+msgstr "Tipo de conexão"
+
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "Diagnostics"
+msgstr "Diagnóstico"
+
+msgid "Peer ID"
+msgstr "ID"
+
+msgid "Presence"
+msgstr "Presença"
+
+msgid "Channel"
+msgstr "Canal"
+
+msgid "Route"
+msgstr "Rota"
+
+msgid "This device"
+msgstr "Este dispositivo"
+
+msgid "Recent activity"
+msgstr "Atividade recente"
+
+msgid "Nothing yet."
+msgstr "Nada ainda."
+
+msgid "Open activity"
+msgstr "Abrir atividade"
+
+msgid "Join"
+msgstr "Entrar"
+
+msgid "Join network (Ctrl+J)"
+msgstr "Entrar em rede (Ctrl+J)"
+
+msgid "Create"
+msgstr "Criar"
+
+msgid "Create network (Ctrl+N)"
+msgstr "Criar rede (Ctrl+N)"
+
+msgid "Direct TCP"
+msgstr "TCP direto"
+
+msgid "Direct ENET (UDP)"
+msgstr "ENET direto (UDP)"
+
+msgid "Copy name"
+msgstr "Copiar nome"
+
+msgid "Show details"
+msgstr "Mostrar detalhes"
+
+msgid "Show in activity"
+msgstr "Mostrar na atividade"
+
+msgid "Copy network name"
+msgstr "Copiar nome da rede"
+
+msgid "Collapse"
+msgstr "Recolher"
+
+msgid "Expand"
+msgstr "Expandir"
+
+msgid "Leave network…"
+msgstr "Sair da rede…"
+
+msgid "expanded"
+msgstr "aberta"
+
+msgid "collapsed"
+msgstr "recolhida"
+
+msgid "Network actions"
+msgstr "Ações da rede"
+
+msgid "Member actions"
+msgstr "Ações do membro"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "Virtual IP"
+msgstr "IP virtual"
+
+msgid "Connection"
+msgstr "Conexão"
+
+msgid "Networks and members"
+msgstr "Redes e membros"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Appearance"
+msgstr "Aparência"
+
+msgid "Mode"
+msgstr "Modo"
+
+msgid "Dark"
+msgstr "Escuro"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Reduce transparency"
+msgstr "Reduzir transparência"
+
+msgid "The Glass theme then uses solid panels."
+msgstr "O tema Vidro passa a usar painéis sólidos."
+
+msgid "Reduce motion"
+msgstr "Reduzir movimento"
+
+msgid "The desktop setting for less motion is always followed."
+msgstr "O ajuste do sistema para menos movimento é sempre respeitado."
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Interface language"
+msgstr "Idioma da interface"
+
+msgid "Window"
+msgstr "Janela"
+
+msgid "Startup mode"
+msgstr "Modo ao iniciar"
+
+msgid "Last used"
+msgstr "Último usado"
+
+msgid "Full"
+msgstr "Completo"
+
+msgid "Compact"
+msgstr "Compacto"
+
+msgid "Remember window size"
+msgstr "Lembrar tamanho da janela"
+
+msgid "Full and compact modes keep separate sizes."
+msgstr "Os modos completo e compacto guardam tamanhos separados."
+
+msgid "Minimize to tray"
+msgstr "Minimizar para a bandeja"
+
+msgid "Minimizing hides the window; the tray icon brings it back."
+msgstr "Minimizar esconde a janela; o ícone da bandeja a traz de volta."
+
+msgid "Not available: no system tray was found."
+msgstr "Indisponível: nenhuma bandeja do sistema foi encontrada."
+
+msgid "Close to tray"
+msgstr "Fechar para a bandeja"
+
+msgid "Closing the window keeps the app and the VPN running in the background."
+msgstr "Fechar a janela mantém o app e a VPN rodando em segundo plano."
+
+msgid "Notifications"
+msgstr "Notificações"
+
+msgid "Desktop notifications for connection changes"
+msgstr "Notificações na área de trabalho para mudanças de conexão"
+
+msgid "Members connected or lost, the VPN going off, and the service stopping."
+msgstr "Membros que conectam ou caem, a VPN desligando e o serviço parando."
+
+msgid "Members"
+msgstr "Membros"
+
+msgid "Show offline members"
+msgstr "Mostrar membros offline"
+
+msgid "Measure latency automatically"
+msgstr "Medir latência automaticamente"
+
+msgid "Sends one ping through the VPN to each connected member every 30 seconds."
+msgstr "Envia um ping pela VPN a cada membro conectado a cada 30 segundos."
+
+msgid "Advanced"
+msgstr "Avançado"
+
+msgid "Advanced diagnostics"
+msgstr "Diagnóstico avançado"
+
+msgid "Shows IDs, raw channel states and routes in the details of a member."
+msgstr "Mostra IDs, estados internos do canal e rotas nos detalhes de um membro."
+
+msgid "Refresh interval"
+msgstr "Intervalo de atualização"
+
+msgid "Address of the VPN service (socket)"
+msgstr "Endereço do serviço da VPN (socket)"
+
+msgid "Apply"
+msgstr "Aplicar"
+
+msgid "Use default"
+msgstr "Usar padrão"
+
+msgid "About"
+msgstr "Sobre"
+
+msgid "An independent Linux client. Not made, endorsed or supported by Famatech."
+msgstr "Cliente Linux independente. Não é feito, endossado nem suportado pela Famatech."
+
+msgid "License: GPL-3.0-only"
+msgstr "Licença: GPL-3.0-only"
+
+msgid "Networks, Activity, Settings"
+msgstr "Redes, Atividade, Ajustes"
+
+msgid "Search members"
+msgstr "Buscar membros"
+
+msgid "Join a network"
+msgstr "Entrar em uma rede"
+
+msgid "Create a network"
+msgstr "Criar uma rede"
+
+msgid "Turn the VPN on or off"
+msgstr "Ligar ou desligar a VPN"
+
+msgid "Switch between full and compact mode"
+msgstr "Alternar entre o modo completo e o compacto"
+
+msgid "Move in the list, open and close a network"
+msgstr "Mover na lista, abrir e fechar uma rede"
+
+msgid "Actions for the selected row"
+msgstr "Ações da linha selecionada"
+
+msgid "Copy the IP of the selected member"
+msgstr "Copiar o IP do membro selecionado"
+
+msgid "Close a dialog or clear the search"
+msgstr "Fechar um diálogo ou limpar a busca"
+
+msgid "Hide password"
+msgstr "Ocultar senha"
+
+msgid "Show password"
+msgstr "Mostrar senha"
+
+msgid "Search by name or IP"
+msgstr "Buscar por nome ou IP"
+
+msgid "Copy the command"
+msgstr "Copiar o comando"
+
+msgid "Members online"
+msgstr "Membros online"
+
+msgid "Traffic"
+msgstr "Tráfego"
+
+msgid "Direct connections"
+msgstr "Conexões diretas"
+
+msgid "Delete this network for all members"
+msgstr "Excluir esta rede para todos os membros"
+
+msgid "Turn on the switch above first"
+msgstr "Ligue a chave acima primeiro"
+
+msgid "There are no members to show yet"
+msgstr "Ainda não há membros para mostrar"

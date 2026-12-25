@@ -1,0 +1,104 @@
+[package]
+name = "rustmin-vpn-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-only"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rustmin-vpn = { path = ".." }
+tokio = { version = "1", features = ["net", "rt", "time"] }
+toml = "0.8"
+
+[profile.release]
+debug = 1
+
+[workspace]
+
+[[bin]]
+name = "control_message"
+path = "fuzz_targets/control_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "framing_stream"
+path = "fuzz_targets/framing_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session_handshake"
+path = "fuzz_targets/session_handshake.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "peer_records"
+path = "fuzz_targets/peer_records.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "enet_datagrams"
+path = "fuzz_targets/enet_datagrams.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "relay_messages"
+path = "fuzz_targets/relay_messages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nat_messages"
+path = "fuzz_targets/nat_messages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ethernet_frames"
+path = "fuzz_targets/ethernet_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ipc_messages"
+path = "fuzz_targets/ipc_messages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "local_files"
+path = "fuzz_targets/local_files.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "record_cipher"
+path = "fuzz_targets/record_cipher.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "inbound_preamble"
+path = "fuzz_targets/inbound_preamble.rs"
+test = false
+doc = false
+bench = false

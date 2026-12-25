@@ -1,0 +1,88 @@
+name: Compatibility report
+description: A peer, a program, a desktop or a distribution works or does not work
+title: "[Compatibility]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Good results are useful too. Do not post network names or passwords, secrets, device names or numbers, or addresses. Do not attach a network capture.
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Works
+        - Works with problems
+        - Does not work
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Rustmin VPN version or commit
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your distribution, desktop and display server
+      placeholder: Arch Linux, KDE Plasma, Wayland
+    validations:
+      required: true
+  - type: dropdown
+    id: peer
+    attributes:
+      label: Client on the other device
+      options:
+        - Official Windows client
+        - Rustmin VPN
+        - Other
+        - Not relevant
+    validations:
+      required: true
+  - type: input
+    id: peer_version
+    attributes:
+      label: Version of the client and system on the other device
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport shown in the program
+      options:
+        - Direct TCP
+        - Direct ENET
+        - Relay
+        - No connection
+        - I do not know
+    validations:
+      required: true
+  - type: dropdown
+    id: location
+    attributes:
+      label: Where are the two devices?
+      options:
+        - Same local network
+        - Different networks, over the internet
+        - I do not know
+    validations:
+      required: true
+  - type: input
+    id: application
+    attributes:
+      label: Program or game and its version
+      description: Leave empty if the report is not about one program.
+  - type: textarea
+    id: details
+    attributes:
+      label: What did you do and what happened?
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I removed passwords, secrets, network names, device names and numbers, and addresses.
+          required: true
+        - label: I tested only with devices and networks that I may use.
+          required: true

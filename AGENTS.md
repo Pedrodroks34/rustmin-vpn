@@ -1,101 +1,102 @@
 # AGENTS.md
 
-Guidance for AI agents and contributors working on this repository.
+Guidance for AI agents and contributors who change this repository.
 
 ## Purpose
 
-Independent Linux client for Radmin VPN, written in Rust, based on reverse engineering of the official Windows client (`Radmin_VPN_2.1.4951.1.exe`). The project is in early development: the module structure exists, but there is no functional networking yet.
+Rustmin VPN is an unofficial, native Linux client compatible with Radmin VPN, written in Rust. It is not affiliated with Famatech. The public name is exactly "Rustmin VPN". Technical names:
 
-## Repository layout
+| Item | Name |
+|---|---|
+| Package and root crate | `rustmin-vpn` |
+| Daemon and CLI | `rustmin` |
+| GUI and its crate | `rustmin-gui` |
+| Service, system user and group | `rustmin-vpn` |
+| Socket | `/run/rustmin-vpn/daemon.sock` |
+| State | `/var/lib/rustmin-vpn` |
+| Interface | `rustmin0` |
 
-- `src/`: Rust crate (`radmin-vpn`). Library in `src/lib.rs`, binary in `src/main.rs`.
-- `docs/`: reverse engineering findings and protocol specification.
-  - `docs/REVERSE_ENGINEERING.md`: phase 1 findings (components, imports, exports, certificates, driver).
-  - `docs/PROTOCOL_SPEC.md`: phase 2 protocol specification, including traffic capture findings (section 9).
-  - `docs/CONTROL_PROTOCOL.md`: control channel notes.
-  - `docs/REFERENCE_PROJECT_ANALYSIS.md`: analysis of an external reference project.
-- `references/`: local clones of external projects, git-ignored. Conceptual reference only.
-- `Radmin_VPN_2.1.4951.1.exe`, `*.dll`, `*.sys`, `*.pcap`: proprietary binaries and captures. Git-ignored. Never commit them and never modify them.
+These names are part of existing installations and of the access check. Do not rename them without a migration and an upgrade test.
 
-Local analysis artifacts (extracted installer, Ghidra project, pcap captures) live outside the repository, under `/tmp`. They are not persistent and must not be assumed to exist. Paths to them in `docs/` are working references, not guarantees.
+## Where things are
 
-## Build and verification
+- `src/`, `tests/`: daemon, CLI, library and integration tests.
+- `gui/`: separate workspace with its own lockfile. It must not depend on the root crate.
+- `fuzz/`: fuzz targets, separate workspace.
+- `packaging/`: Arch, DEB and RPM packages, portable archive, systemd unit, desktop entry. All formats share `compile.sh` and `install-files.sh`.
+- `docs/`: current documentation. Read the relevant file before a change: [architecture](docs/ARCHITECTURE.md), [protocol](docs/PROTOCOL.md), [security](docs/SECURITY.md), [development](docs/DEVELOPMENT.md).
 
+The source is the reference for behaviour. Correct a document that disagrees with it.
+
+## Hard rules
+
+- Do not invent packet fields, ports, algorithms, key sizes, server addresses or address ranges. If a detail is unknown, say so and stop. Do not guess.
+- Do not implement cryptography from scratch. Use maintained libraries. The small parts that the protocol forces on us are already in `src/crypto/`; do not extend them without evidence and review.
+- Do not copy code from reference projects. Use them for ideas only and write original code.
+- Do not use Wine, Windows drivers or another VPN product as a base or a dependency.
+- Do not commit proprietary binaries, captures, memory dumps or code extracted from them.
+- Do not write real credentials, tokens, identities, network names or addresses of people's devices in source, logs, fixtures, documents or packages.
+- Do not claim compatibility that was not shown with the official client. Say how it was shown.
+- Do not say that the cryptography or the login to the official service is secure or was audited by a specialist. It had a source review with AI assistance only.
+
+## Security invariants
+
+- An open transport is not authentication.
+- Authentication alone does not allow forwarding. A peer also needs a current shared membership.
+- The daemon enforces a revocation. Links close, queued frames are discarded, and old offers stay useless.
+- A frame must carry the MAC and address of the peer that sent it. Frames of one peer never go to another peer.
+- The GUI shows the state of the daemon. It never decides or invents authorization.
+- Only root, the service account and the group `rustmin-vpn` may control the daemon. The clients check the server too.
+- The service keeps one capability, `CAP_NET_ADMIN`, and its systemd protections. Do not weaken them.
+- A power off by the user wins over every reconnect.
+- Data from the network, the socket and files is untrusted. Check lengths before allocation and limit every queue, list and wait.
+
+Keep the regression tests for these rules. Do not delete or weaken a test to make a change pass. If two tests cover the same thing, show it before you remove one.
+
+## Code
+
+- Names, comments, logs for developers and documents are in English. Exceptions: names that are part of the socket protocol or of existing files, and translations.
+- Avoid comments that repeat the code. Keep short English comments for safety, cryptography, protocol facts and non-obvious reasons.
+- `unwrap` and `expect` are for tests and for constants that cannot fail. Elsewhere, return an error.
+- Do not hide missing work behind `Ok(())`. Return a clear error.
+- Keep `unsafe` small, with a comment that says why it is sound, behind a safe function.
+- Every task, thread, socket and interface needs an owner that ends it. Test start, stop and repeated cycles.
+- Do not print secrets. Do not add `Debug` output of types that hold them.
+- Follow `rustfmt`. Do not add clippy warnings.
+
+## Compatibility
+
+- Existing configuration, identity and GUI settings must keep working. Do not replace an unreadable file silently.
+- Some socket names are Portuguese. They are a contract between daemon, CLI and GUI. Change all sides and the contract test together, or none.
+
+## Build and test
+
+```sh
+scripts/check.sh
+scripts/test-network.sh
 ```
-cargo build
-cargo run -- --help
-```
 
-Known state: the build is not yet verified in every environment. Before claiming it compiles, run `cargo build` and report the actual result.
+- With plain `cargo test`, tests that need an interface return early and count as passed. Only `scripts/test-network.sh` runs them. Report what did not run.
+- This repository has only tests that run from a clean clone. Tests with the official service, their tools, credentials and results per device stay in a private directory outside it. Do not add them here. `scripts/check_tree.py` refuses private files.
+- Official tests use only an authorized test network and devices that you control.
+- Never send malformed input, load tests or attacks to the official service or to other people's devices. Use local programs for that.
+- Changes in packaging or in the unit need a package build and a test in a clean container.
 
-There is no CI, no test suite beyond unit tests in `src/protocol/framing.rs`, and no lint or format config. When changing code, run at least:
+## Dependencies
 
-```
-cargo build
-cargo test
-cargo clippy
-```
+Add one only when it is needed. Check licence (compatible with GPL-3.0-only), maintenance, advisories and what it brings in. Keep all three lockfiles current. GitHub Actions stay pinned to a commit.
 
-Report any failure in the final message. Do not hide it.
+## Documentation
 
-## Module status
+- Keep the eight files in `docs/` current. Do not add phase reports to the public tree.
+- Separate confirmed, probable and unknown, and name the kind of evidence.
+- Use short sentences and plain English. No marketing.
+- Do not describe an open vulnerability in public. Follow [SECURITY.md](SECURITY.md).
 
-| Module | Maps to Windows component | Status |
-|---|---|---|
-| `protocol` | `RvROLClient.dll` packet types | Packet fields are `_raw: Vec<u8>` placeholders. Framing (`framing.rs`) is implemented and tested. |
-| `discovery` | DNS over HTTPS (`https://%hs/dns-query`) | Config only, no live resolution |
-| `nat` | `RvUESClient.dll` NAT detection | Types only |
-| `crypto` | `CCryptoChannel` | Placeholder. Algorithm unknown. |
-| `transport` | `ROLClient_Send` / `ROLClient_Receive` | Placeholder. Wire format unknown. |
-| `session` | `CRosSessionId` | State machine not implemented |
-| `tunnel` | `NetMP60.sys` NDIS virtual adapter | Abstraction only, not connected to a real TUN/TAP device |
-| `daemon` | `RvControlSvc.exe` | Not implemented |
-| `cli` | `RvRvpnGui.exe` | Stub commands only |
-| `authentication`, `identity`, `peer`, `network`, `routing`, `relay`, `config` | various | Skeleton |
+## Working rules
 
-## Hard constraints
-
-- Do not invent packet fields, ports, algorithms, key sizes, server addresses, or IP ranges. Anything not confirmed by static or dynamic analysis is marked as unknown in the docs and in code.
-- Do not implement cryptography from scratch. Use `ring` or `rustls`. Map algorithms to them only after they are confirmed by analysis.
-- Do not use Wine, Windows VM drivers, or third-party VPNs (ZeroTier, Tailscale, Hamachi) as a base or a dependency.
-- Do not copy code from reference projects, especially GPL-licensed ones. Reference them conceptually and write original code.
-- Do not claim compatibility with the official client unless it has been demonstrated against it, and say how it was demonstrated.
-- Do not commit proprietary binaries, captures, or dumps.
-
-## Code style
-
-- No comments in code. Do not add `//`, `///`, `//!`, or block comments. Make names and types carry the meaning. Put explanations of reverse engineering findings in `docs/`, not in source files.
-- When editing a file that already has comments, remove the comments in the lines you touch. Do not add new ones.
-- Follow `rustfmt` defaults and resolve `clippy` warnings in code you touch.
-- Keep placeholders explicit: use `todo!()` or a typed error such as `anyhow::anyhow!("not implemented: ...")`, not silent `Ok(())` returns.
-- Avoid `unwrap()` and `expect()` outside tests and constant initialization.
-- Keep the module boundaries from the table above. Add a module only with a clear mapping to a confirmed component.
-
-## Documentation rules
-
-- Separate three categories in every finding: confirmed, probable, unknown.
-- Cite the evidence (binary, export name, capture frame) for each confirmed claim.
-- Update `docs/PROTOCOL_SPEC.md` when a finding changes. Do not leave the spec contradicting the code.
-- Write documentation in the language already used by the file you are editing. The README is in English.
-
-## Known traffic findings
-
-These come from tshark captures (not versioned, see above):
-
-- Control port: TCP `17301`.
-- Observed server IPs: `148.113.190.78` (main), `198.244.203.247` and `45.162.230.182` (alternates).
-- Frame format: 4-byte big-endian `uint32` with the payload size (header excluded), followed by the payload.
-- Observed control packet: `00 00 00 04 03 00 00 00` (size 4, payload `03 00 00 00`). Probably keepalive or ACK. Not confirmed.
-- After a disconnect, the client opens a new TCP connection (new source port) to the same port 17301.
-
-## Tooling
-
-- Ghidra 12.2 for decompiling `RvROLClient.dll` and `RvControlSvc.exe`. Use `analyzeHeadless` or the GUI. The two binaries are the highest-value analysis targets.
-- `tshark` / Wireshark for captures. Use `doas` for root operations where needed.
-- Java is required for Ghidra.
-
-## Working agreements for agents
-
-- Read the relevant doc in `docs/` before changing a module that maps to a Windows component.
-- Prefer small, verifiable changes. State what was built, tested, and not tested.
-- If a task needs an unknown protocol detail, stop and report the gap instead of guessing.
+- Prefer small changes that can be checked. Do not mix a rename, a move and a change of behaviour.
+- Do not commit, push, publish, rewrite history or delete work of other people without an explicit request.
+- Do not install packages, change system settings or stop services without permission.
+- Build output, logs, archives and packages do not belong in the repository. Remove what you created.
+- Report what you ran, what failed and what you did not test. A review by the author is not an independent review.

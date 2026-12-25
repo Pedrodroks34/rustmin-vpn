@@ -1,0 +1,90 @@
+name: Bug report
+description: The program does something wrong
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not report a vulnerability here.** Follow the security policy (`SECURITY.md`).
+
+        Remove network names and passwords, authentication secrets, tokens, private keys, device numbers and addresses from everything you post. Never attach a `.env` file, the file `identity` or a network capture.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: For example the package version or the commit you built
+    validations:
+      required: true
+  - type: input
+    id: distribution
+    attributes:
+      label: Distribution and version
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop environment
+      placeholder: KDE Plasma
+    validations:
+      required: true
+  - type: dropdown
+    id: display
+    attributes:
+      label: Display server
+      options:
+        - Wayland
+        - X11
+        - None (command line only)
+        - I do not know
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installation method
+      options:
+        - Package (Arch, DEB, RPM or portable archive)
+        - Run from the source tree
+        - Other (explain in the steps)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (cleaned)
+      description: The output of `rustmin status` or a few lines of `journalctl -u rustmin-vpn.service`. Read every line and remove private data first.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I searched the existing issues.
+          required: true
+        - label: I removed passwords, secrets, network names, device numbers and addresses.
+          required: true
+        - label: This is not a vulnerability report.
+          required: true

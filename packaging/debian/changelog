@@ -1,0 +1,5 @@
+rustmin-vpn (1.0.0-1) unstable; urgency=medium
+
+  * The changes are in /usr/share/doc/rustmin-vpn/CHANGELOG.md.
+
+ -- Rustmin VPN project <packages@rustmin-vpn.invalid>  Thu, 24 Dec 2026 23:00:00 -0300

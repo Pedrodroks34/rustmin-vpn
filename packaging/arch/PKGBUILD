@@ -1,0 +1,35 @@
+pkgname=rustmin-vpn
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Unofficial native Linux client compatible with Radmin VPN'
+url='https://github.com/Pedrodroks34/rustmin-vpn'
+arch=('x86_64')
+license=('GPL-3.0-only AND MIT')
+depends=('glibc' 'gcc-libs' 'openssl-3' 'zlib' 'brotli' 'zstd' 'fontconfig' 'freetype2' 'expat' 'bzip2' 'libpng' 'libxkbcommon' 'libxkbcommon-x11' 'libglvnd' 'wayland' 'libx11' 'libxcursor' 'libxi' 'libxrandr' 'dbus' 'hicolor-icon-theme' 'ttf-font')
+makedepends=('cargo' 'python')
+optdepends=('libnotify: desktop notifications')
+install=rustmin-vpn.install
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+provides=('radmin-vpn-linux')
+conflicts=('radmin-vpn-linux')
+replaces=('radmin-vpn-linux')
+options=('!lto' '!debug')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR="$srcdir/target"
+  packaging/compile.sh fetch
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR="$srcdir/target"
+  export OPENSSL_LIB_DIR=/usr/lib/openssl-3 OPENSSL_INCLUDE_DIR=/usr/include/openssl-3
+  packaging/compile.sh build
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  packaging/install-files.sh "$srcdir/target/release" "$pkgdir"
+}

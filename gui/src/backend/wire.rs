@@ -1,0 +1,415 @@
+use serde::{Deserialize, Serialize};
+
+pub const HANDSHAKE_SIZE: usize = 25;
+pub const DEFAULT_MAGIC: u32 = 0x0000_0004;
+pub const DEFAULT_FLAGS: u32 = 0x0000_0001;
+pub const DEFAULT_BUF_SIZE: u32 = 0x0000_0080;
+pub const DEFAULT_VERSION: u32 = 0x0000_0001;
+pub const STATUS_READY: u8 = 0x01;
+
+pub const MAX_REQUEST: usize = 64 * 1024;
+pub const MAX_RESPONSE: usize = 8 * 1024 * 1024;
+
+pub const CMD_SWITCH_POWER: u16 = 0x03ec;
+pub const CMD_JOIN_NETWORK: u16 = 0x03ed;
+pub const CMD_CREATE_NETWORK: u16 = 0x03ee;
+pub const CMD_DISCONNECT: u16 = 0x03ef;
+pub const CMD_LEAVE_NETWORK: u16 = 0x03f0;
+pub const CMD_ENUM_NETWORKS: u16 = 0x03f1;
+pub const CMD_GET_NODE_INFO: u16 = 0x03f2;
+pub const CMD_QUERY_STATUS: u16 = 0x03f6;
+pub const CMD_SEARCH_NETWORKS: u16 = 0x03f8;
+pub const CMD_LIST_PEERS: u16 = 0x03ff;
+pub const CMD_PEER_SESSION_STATUS: u16 = 0x0400;
+pub const CMD_INITIATE_PEER_HANDSHAKE: u16 = 0x0401;
+pub const CMD_CLOSE_PEER_LINK: u16 = 0x0405;
+pub const CMD_DATA_PLANE_STATUS: u16 = 0x0406;
+pub const CMD_NODE_ADDRESS: u16 = 0x0407;
+pub const CMD_PEER_DETAIL: u16 = 0x0408;
+pub const CMD_CONNECT_PEER_VIA_BROKER: u16 = 0x0409;
+pub const CMD_PRESENCE_SNAPSHOT: u16 = 0x0410;
+pub const CMD_SET_PEER_TRANSPORT: u16 = 0x0411;
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IpcCommand {
+    SwitchPower {
+        enable: bool,
+    },
+    QueryStatus,
+    PresenceSnapshot,
+    GetNodeInfo {
+        node_id: u64,
+    },
+    NodeAddress,
+    EnumNetworks,
+    JoinNetwork {
+        network_name: String,
+        password: String,
+    },
+    CreateNetwork {
+        network_name: String,
+        password: String,
+    },
+    LeaveNetwork {
+        network_id: u64,
+    },
+    LeaveNetworkByNid {
+        nid: String,
+    },
+    DeleteNetworkByNid {
+        nid: String,
+    },
+    SearchNetworks {
+        query: String,
+        cursor: u64,
+    },
+    Disconnect,
+    ListPeers,
+    PeerSessionStatus {
+        rid: u64,
+    },
+    PeerDetail {
+        rid: u64,
+    },
+    InitiatePeerHandshake {
+        rid: u64,
+    },
+    #[serde(rename = "DesconectarPar")]
+    ClosePeerLink {
+        rid: u64,
+    },
+    SetPeerTransport {
+        rid: u64,
+        mode: TransportMode,
+    },
+    #[serde(rename = "ConectarParViaBroker")]
+    ConnectPeerViaBroker {
+        rid: u64,
+    },
+    #[serde(rename = "EstadoPlano")]
+    DataPlaneStatus,
+}
+
+/// Only the kind: a command can hold a password.
+impl std::fmt::Debug for IpcCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "IpcCommand({:#06x})", self.command_id())
+    }
+}
+
+impl IpcCommand {
+    pub fn command_id(&self) -> u16 {
+        match self {
+            Self::SwitchPower { .. } => CMD_SWITCH_POWER,
+            Self::QueryStatus => CMD_QUERY_STATUS,
+            Self::PresenceSnapshot => CMD_PRESENCE_SNAPSHOT,
+            Self::GetNodeInfo { .. } => CMD_GET_NODE_INFO,
+            Self::NodeAddress => CMD_NODE_ADDRESS,
+            Self::EnumNetworks => CMD_ENUM_NETWORKS,
+            Self::JoinNetwork { .. } => CMD_JOIN_NETWORK,
+            Self::CreateNetwork { .. } => CMD_CREATE_NETWORK,
+            Self::LeaveNetwork { .. }
+            | Self::LeaveNetworkByNid { .. }
+            | Self::DeleteNetworkByNid { .. } => CMD_LEAVE_NETWORK,
+            Self::SearchNetworks { .. } => CMD_SEARCH_NETWORKS,
+            Self::Disconnect => CMD_DISCONNECT,
+            Self::ListPeers => CMD_LIST_PEERS,
+            Self::PeerSessionStatus { .. } => CMD_PEER_SESSION_STATUS,
+            Self::PeerDetail { .. } => CMD_PEER_DETAIL,
+            Self::InitiatePeerHandshake { .. } => CMD_INITIATE_PEER_HANDSHAKE,
+            Self::ConnectPeerViaBroker { .. } => CMD_CONNECT_PEER_VIA_BROKER,
+            Self::ClosePeerLink { .. } => CMD_CLOSE_PEER_LINK,
+            Self::SetPeerTransport { .. } => CMD_SET_PEER_TRANSPORT,
+            Self::DataPlaneStatus => CMD_DATA_PLANE_STATUS,
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::SwitchPower { .. } => "SwitchPower",
+            Self::QueryStatus => "QueryStatus",
+            Self::PresenceSnapshot => "PresenceSnapshot",
+            Self::GetNodeInfo { .. } => "GetNodeInfo",
+            Self::NodeAddress => "NodeAddress",
+            Self::EnumNetworks => "EnumNetworks",
+            Self::JoinNetwork { .. } => "JoinNetwork",
+            Self::CreateNetwork { .. } => "CreateNetwork",
+            Self::LeaveNetwork { .. } | Self::LeaveNetworkByNid { .. } => "LeaveNetwork",
+            Self::DeleteNetworkByNid { .. } => "DeleteNetworkByNid",
+            Self::SearchNetworks { .. } => "SearchNetworks",
+            Self::Disconnect => "Disconnect",
+            Self::ListPeers => "ListPeers",
+            Self::PeerSessionStatus { .. } => "PeerSessionStatus",
+            Self::PeerDetail { .. } => "PeerDetail",
+            Self::InitiatePeerHandshake { .. } => "InitiatePeerHandshake",
+            Self::ConnectPeerViaBroker { .. } => "ConectarParViaBroker",
+            Self::ClosePeerLink { .. } => "DesconectarPar",
+            Self::SetPeerTransport { .. } => "SetPeerTransport",
+            Self::DataPlaneStatus => "EstadoPlano",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Presence {
+    Unknown,
+    Online,
+    Offline,
+    Stale,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Channel {
+    Absent,
+    Negotiating,
+    Authenticated,
+    Reconnecting,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Membership {
+    pub name: String,
+    pub nid: String,
+    pub id: u64,
+    pub peers: Vec<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerEvidence {
+    pub rid: u64,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub vip: Option<String>,
+    pub listed: bool,
+    pub presence: Presence,
+    pub channel: Channel,
+    pub route: Option<String>,
+    #[serde(default)]
+    pub traffic: Option<PeerTraffic>,
+    pub last_error: Option<String>,
+    #[serde(default)]
+    pub rtt_us: Option<u64>,
+    #[serde(default)]
+    pub connected_ms: Option<u64>,
+    #[serde(default)]
+    pub policy: PeerPolicy,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransportMode {
+    #[default]
+    Automatic,
+    Tcp,
+    Enet,
+    Relay,
+}
+
+impl TransportMode {
+    pub const ALL: [Self; 4] = [Self::Automatic, Self::Tcp, Self::Enet, Self::Relay];
+
+    /// The name that the daemon gives to the route of this mode.
+    pub fn route(self) -> Option<&'static str> {
+        match self {
+            Self::Automatic => None,
+            Self::Tcp => Some("TCP"),
+            Self::Enet => Some("ENET"),
+            Self::Relay => Some("relay"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerPolicy {
+    #[serde(default)]
+    pub mode: TransportMode,
+    #[serde(default)]
+    pub paused: bool,
+    #[serde(default)]
+    pub dialing: bool,
+    #[serde(default)]
+    pub failures: u32,
+    #[serde(default)]
+    pub retry_in_ms: Option<u64>,
+    #[serde(default)]
+    pub measurements: Vec<TransportMeasurement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransportMeasurement {
+    pub transport: String,
+    #[serde(default)]
+    pub rtt_us: Option<u64>,
+    #[serde(default)]
+    pub early_losses: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VpnState {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub control: ControlPhase,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ControlPhase {
+    #[default]
+    Off,
+    Connecting,
+    Online,
+    Waiting,
+    Replaced,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerTraffic {
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaneCounters {
+    #[serde(rename = "quadros_lidos")]
+    pub frames_read: u64,
+    #[serde(rename = "quadros_escritos")]
+    pub frames_written: u64,
+    #[serde(rename = "quadros_despachados")]
+    pub frames_dispatched: u64,
+    #[serde(rename = "quadros_invalidos", alias = "arquivos_invalidos")]
+    pub frames_invalid: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IpcResponse {
+    Success {
+        message: String,
+    },
+    Error {
+        code: u32,
+        message: String,
+    },
+    Status {
+        connected: bool,
+        virtual_ip: Option<String>,
+        active_network: Option<String>,
+        peers_online: u32,
+    },
+    PresenceSnapshot {
+        control_session: Option<String>,
+        active_network: Option<String>,
+        #[serde(default)]
+        active_network_id: Option<u64>,
+        #[serde(default)]
+        network_ids: std::collections::BTreeMap<String, u64>,
+        #[serde(default)]
+        memberships: Vec<Membership>,
+        powered: bool,
+        peers: Vec<PeerEvidence>,
+        virtual_ip: Option<String>,
+        virtual_mac: Option<[u8; 6]>,
+        networks: Vec<String>,
+        #[serde(rename = "plano")]
+        data_plane: Option<PlaneCounters>,
+        #[serde(default)]
+        own_rid: Option<u64>,
+        #[serde(default)]
+        own_name: Option<String>,
+        #[serde(default)]
+        broker_rtt_us: Option<u64>,
+        /// Missing in the answer of a daemon without transport control.
+        #[serde(default)]
+        vpn: Option<VpnState>,
+    },
+    NodeInfo {
+        node_id: u64,
+        virtual_ip: Option<String>,
+        online: bool,
+    },
+    NodeAddress {
+        virtual_ip: Option<String>,
+        virtual_mac: Option<[u8; 6]>,
+        plane_operational: bool,
+    },
+    NetworkList {
+        networks: Vec<String>,
+    },
+    NetworkActionResult {
+        success: bool,
+        message: String,
+        network_id: Option<u128>,
+    },
+    NetworkSearchResults {
+        networks: Vec<serde_json::Value>,
+        next_cursor: u64,
+    },
+    PeerList {
+        peers: Vec<u64>,
+    },
+    PeerSessionStatus {
+        rid: u64,
+        state: String,
+        transport: Option<String>,
+    },
+    PeerDetail {
+        rid: u64,
+        session_state: Option<String>,
+        transport_type: Option<String>,
+        data_plane: serde_json::Value,
+        plane_operational: bool,
+    },
+    #[serde(rename = "EstadoPlano")]
+    DataPlaneStatus {
+        #[serde(rename = "plano")]
+        data_plane: serde_json::Value,
+    },
+}
+
+pub fn handshake_bytes(pid: u32) -> [u8; HANDSHAKE_SIZE] {
+    let mut b = [0u8; HANDSHAKE_SIZE];
+    b[0..4].copy_from_slice(&DEFAULT_MAGIC.to_le_bytes());
+    b[4..8].copy_from_slice(&DEFAULT_FLAGS.to_le_bytes());
+    b[8..12].copy_from_slice(&pid.to_le_bytes());
+    b[12..16].copy_from_slice(&0u32.to_le_bytes());
+    b[16..20].copy_from_slice(&DEFAULT_BUF_SIZE.to_le_bytes());
+    b[20..24].copy_from_slice(&DEFAULT_VERSION.to_le_bytes());
+    b[24] = STATUS_READY;
+    b
+}
+
+pub fn parse_handshake(bytes: &[u8]) -> std::result::Result<(), String> {
+    if bytes.len() != HANDSHAKE_SIZE {
+        return Err(format!("handshake with {} bytes, expected 25", bytes.len()));
+    }
+    let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    if magic != DEFAULT_MAGIC {
+        return Err(format!("handshake magic {magic:#x}, expected 0x4"));
+    }
+    Ok(())
+}
+
+pub fn encode_request(cmd: &IpcCommand) -> std::result::Result<Vec<u8>, String> {
+    let body = serde_json::to_vec(cmd).map_err(|e| e.to_string())?;
+    if body.len() > MAX_REQUEST {
+        return Err(format!("the request is over {} bytes", MAX_REQUEST));
+    }
+    let mut out = Vec::with_capacity(6 + body.len());
+    out.extend_from_slice(&cmd.command_id().to_le_bytes());
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
+pub fn decode_response(bytes: &[u8]) -> std::result::Result<IpcResponse, String> {
+    if bytes.len() > MAX_RESPONSE {
+        return Err(format!("the answer is over {} bytes", MAX_RESPONSE));
+    }
+    serde_json::from_slice(bytes).map_err(|e| e.to_string())
+}

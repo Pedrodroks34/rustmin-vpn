@@ -1,12 +1,11 @@
 use crate::protocol::RosNodeAddress;
 
-pub mod anexacao;
-pub mod canal;
-pub mod forwarding;
-pub mod handshake;
-pub mod manager;
-pub mod tcpdireto;
-pub mod udpdireto;
+pub mod channel;
+pub mod direct_tcp;
+pub mod direct_udp;
+pub mod link;
+pub mod registry;
+pub mod secret;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeVisualStatus {
@@ -21,8 +20,8 @@ pub enum NodeVisualStatus {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Ping {
     pub seq: u32,
-    pub enviado_ms: i64,
-    pub respondido: bool,
+    pub sent_ms: i64,
+    pub answered: bool,
 }
 
 #[derive(Debug, Clone)]

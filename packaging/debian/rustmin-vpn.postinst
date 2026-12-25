@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+  systemd-sysusers rustmin-vpn.conf
+  if [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload >/dev/null || true
+    # An update restarts a running service. The VPN returns to the state that the user chose.
+    if [ -n "$2" ]; then
+      deb-systemd-invoke try-restart rustmin-vpn.service >/dev/null || true
+    fi
+  fi
+  if [ -e /usr/local/share/rustmin-vpn/manifest ]; then
+    echo "WARNING: an installation in /usr/local hides this package. Remove it: sudo /usr/local/share/rustmin-vpn/uninstall.sh"
+  fi
+  # The user decides when the VPN starts.
+  if [ -z "$2" ]; then
+    echo "Give your user access to the VPN:  sudo usermod -aG rustmin-vpn <user>"
+    echo "Start the service:                 sudo systemctl start rustmin-vpn.service"
+    echo "Start it at every boot:            sudo systemctl enable rustmin-vpn.service"
+  fi
+fi
+
+#DEBHELPER#

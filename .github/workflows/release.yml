@@ -1,0 +1,103 @@
+name: Release draft
+
+# Started by hand, for a tag that already exists. It builds the packages again and prepares a draft.
+# A person reads the draft, adds the signature that was made elsewhere, and publishes it.
+# No signing key is stored in this repository or in its settings.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag, for example v1.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The packages are built from the same reference, so the run must be started on the tag itself.
+      - name: Compare the tag with the reference of this run
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/tags/$TAG" ]; then
+            echo "::error::Start this workflow on the tag $TAG, not on $GITHUB_REF"
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Compare the tag with the version of the packages
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          packaging/build.sh version
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag is $TAG but the version is $version"
+            exit 1
+          fi
+      - run: python3 scripts/check_tree.py
+
+  test:
+    name: Tests
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: Packages
+    needs: check
+    uses: ./.github/workflows/package.yml
+
+  draft:
+    name: Prepare the draft
+    needs: [test, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Configure required reviewers for this environment in the settings of the repository.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: package-*
+          path: parts
+      - name: Install the tools that check the packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends binutils libarchive-tools rpm zstd
+      - name: Collect the packages
+        run: |
+          mkdir -p target/dist
+          # Every job also packs the source. The copies must be the same file.
+          while IFS= read -r -d '' file; do
+            to=target/dist/${file##*/}
+            if [ -e "$to" ]; then cmp "$file" "$to"; else cp -p "$file" "$to"; fi
+          done < <(find parts -type f ! -name SHA256SUMS -print0)
+          python3 scripts/generate_sbom.py Cargo.toml target/dist/rustmin.cdx.json
+          python3 scripts/generate_sbom.py gui/Cargo.toml target/dist/rustmin-gui.cdx.json
+          packaging/build.sh checksums
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          version=${TAG#v}
+          full=$version-$(sed -n 's/^pkgrel=//p' packaging/arch/PKGBUILD)
+          grep -q "^## $version\$" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+          sed "s/@TAG@/$TAG/g; s/@FULL@/$full/g; s/@VERSION@/$version/g" .github/release-notes.md > notes.md
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Rustmin VPN ${TAG#v}" --notes-file notes.md target/dist/*

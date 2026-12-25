@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+  systemctl --system daemon-reload >/dev/null || true
+fi
+# "apt remove" keeps the identity of the device and the configuration. "apt purge" deletes them.
+if [ "$1" = purge ]; then
+  if [ -e /usr/local/share/rustmin-vpn/manifest ]; then
+    echo "Kept the identity and the configuration: the installation in /usr/local uses them."
+  else
+    rm -rf /var/lib/rustmin-vpn
+    rm -f /etc/rustmin-vpn/config.toml
+    rmdir --ignore-fail-on-non-empty /etc/rustmin-vpn 2>/dev/null || true
+  fi
+fi
+
+#DEBHELPER#

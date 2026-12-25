@@ -1,0 +1,20 @@
+Source: rustmin-vpn
+Section: net
+Priority: optional
+Maintainer: Rustmin VPN project <packages@rustmin-vpn.invalid>
+Build-Depends: debhelper-compat (= 13), pkgconf | pkg-config, libssl-dev (>= 3.0), libfontconfig-dev, python3
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/Pedrodroks34/rustmin-vpn
+
+Package: rustmin-vpn
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends}, systemd, fontconfig, hicolor-icon-theme, libegl1, libgl1, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libxrender1
+Recommends: fonts-dejavu-core | fonts-noto-core, libnotify-bin
+Description: unofficial native Linux client compatible with Radmin VPN
+ Rustmin VPN joins networks of Radmin VPN from Linux. The package has a
+ background service that runs without root, a graphical interface and a
+ command line.
+ .
+ This is an independent project. It is not made, endorsed or supported by
+ Famatech.

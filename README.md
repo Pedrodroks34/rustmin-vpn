@@ -1,123 +1,118 @@
-# Radmin VPN for Linux
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logos/logo-light.svg">
+    <img src="assets/logos/logo.svg" alt="Rustmin VPN" width="360">
+  </picture>
+</p>
 
-An independent Linux client for Radmin VPN, written in Rust and based on reverse engineering of the official `Radmin_VPN_2.1.4951.1.exe` installer and its components.
+# Rustmin VPN
 
-**Project status:** Early development. The project currently consists of module scaffolding and ongoing protocol research. No functional networking implementation is available yet.
+An unofficial, native Linux client compatible with Radmin VPN, written in Rust.
 
-## Overview
+Rustmin VPN is an independent project. It is not made, endorsed or supported by Famatech. Radmin VPN is a product of Famatech. Its name is used here only to describe compatibility.
 
-The goal is to develop a native Linux client capable of interoperating with the Radmin VPN network, without relying on Wine or alternative VPN services.
+## Status
 
-Development is based on static and dynamic analysis of the official Windows client, including its binaries, network traffic, communication protocols, and cryptographic mechanisms.
+1.0.0 is the first public version. The packages are on the [release page](https://github.com/Pedrodroks34/rustmin-vpn/releases), or you can build them from source.
 
-The implementation is written in Rust, with an emphasis on modularity, maintainability, and compatibility with Linux networking infrastructure.
+The number 1.0.0 is not a promise of security or of long-term stability. **No independent person has audited the program.** The cryptography had a source review with AI assistance only, and no run of several hours was made with these programs.
 
-## Development Status
+It works with the official service and the official Windows client in the tests described in [Validation](docs/VALIDATION.md). Read the [known limitations](#known-limitations) before you use it.
 
-The project is currently in its research and initial implementation stage. The modules below represent the planned architecture and are not necessarily functional.
+## What works
 
-| Module | Responsibility | Status |
-|---|---|---|
-| `protocol` | ROS signaling protocol | Planned |
-| `discovery` | Server discovery via DNS/DoH | Planned |
-| `identity` | Device identity management | Planned |
-| `authentication` | Authentication handshake | Planned |
-| `crypto` | Encrypted communication channels | Planned |
-| `transport` | UDP, TCP, and relay transports | Planned |
-| `session` | Session lifecycle management | Planned |
-| `network` | Virtual networks and membership | Planned |
-| `routing` | Routing table management | Planned |
-| `peer` | Peer discovery | Planned |
-| `nat` | NAT detection and hole punching | Planned |
-| `relay` | Relay server communication | Planned |
-| `tunnel` | Linux TUN/TAP interface | Planned |
-| `daemon` | Background service and systemd integration | Planned |
-| `cli` | Command-line interface | Planned |
-| `config` | Persistent configuration | Planned |
+These functions were confirmed with the official service and the official Windows client:
 
-## Reverse Engineering Research
+- log in, join and leave networks, also more than one at the same time;
+- direct connections over TCP and over UDP with ENET;
+- connections through the relay of the official service;
+- IPv4 traffic through a virtual network interface.
 
-The following components and technical details have been identified during the analysis of the official Windows client.
+The program also has:
 
-| Component | Findings |
+- a background service that runs without root and with a single system capability;
+- a graphical interface with a Full and a Compact mode, a tray icon and seven themes;
+- a command line for basic control;
+- automatic recovery after a lost connection. It was tested with simulated failures and with restarts of the service and of the official Windows client.
+
+## Screenshots
+
+![Full mode with the list of networks and the details of a peer](docs/images/full-mode.png)
+
+![Compact mode with the list of networks](docs/images/compact-mode.png)
+
+## Supported environment
+
+| Item | Tested |
 |---|---|
-| Installer | Inno Setup installer containing a nested MSI package |
-| Control service | `RvControlSvc.exe` |
-| GUI communication | Named pipe: `\\.\pipe\RadminVpnGuiChannel` |
-| ROL client | `RvROLClient.dll`, with 47 `ROLClient_*` exports |
-| NAT client | `RvUESClient.dll`, including `UESC_GetTcpNatType` |
-| Network driver | `NetMP60.sys`, an NDIS virtual miniport |
-| Virtual device | `\Device\RVPNNETMP` |
+| Processor | x86_64 only |
+| System | Arch Linux, CachyOS, Debian 12 and 13, Ubuntu 24.04 and 26.04, Fedora 44 and 45, all with systemd |
+| Desktop | KDE Plasma and GNOME on Wayland, and Xfce on X11. Other desktops, Wayland compositors and window managers were not tested |
+| Interface language | Brazilian Portuguese (default) and English |
 
-**Installer SHA-256:**
+[Validation](docs/VALIDATION.md#distributions) says what was tested on each system.
 
-    e16711e2e3e59f6603f51f437197215b1914a3d8316e1f633260178b959921f7
+## Installation
 
-**Code signing certificate:** DigiCert → Famatech Corp. (Road Town, VG).
+The [release page](https://github.com/Pedrodroks34/rustmin-vpn/releases) has packages for Arch Linux, Debian, Ubuntu and Fedora, and a portable archive for other systems with systemd. For example, on Debian or Ubuntu, in the directory of the download:
 
-These findings are part of the ongoing reverse engineering effort. Identifying a component does not necessarily mean its complete behavior or protocol has been understood.
+```sh
+sha256sum --ignore-missing -c SHA256SUMS
+sudo apt install ./rustmin-vpn_*_amd64.deb
+```
 
-## Roadmap
+You can also [build a package](docs/INSTALLATION.md#build-a-package) yourself.
 
-The following work is planned before a functional networking implementation can be considered:
+The commands are `rustmin` and `rustmin-gui`. See [Installation](docs/INSTALLATION.md) for the other systems, requirements, updates, removal, and the change from the older package `radmin-vpn-linux`.
 
-1. **Protocol analysis**
-   - Identify ROS signaling servers and their communication ports.
-   - Analyze packet structures and message framing.
-   - Understand the authentication handshake.
-   - Identify the cryptographic algorithms and key exchange mechanisms.
+## Quick start
 
-2. **Binary analysis**
-   - Continue decompilation and analysis of `RvROLClient.dll`.
-   - Investigate `RvControlSvc.exe` and its communication mechanisms.
-   - Correlate static analysis findings with captured network traffic.
+1. Give your user access: `sudo usermod -aG rustmin-vpn "$USER"`. Then log out and in again.
+2. Start the service: `sudo systemctl start rustmin-vpn.service`
+3. Open Rustmin VPN from the application menu.
+4. Turn the VPN on, choose **Join network**, and type the name and password.
+5. The members that are online connect by themselves.
 
-3. **Protocol specification**
-   - Document confirmed protocol behavior in `docs/PROTOCOL_SPEC.md`.
-   - Clearly distinguish confirmed findings, hypotheses, and unknowns.
+The interface starts in Portuguese. To change it, open **Ajustes** and then **Idioma da interface**.
 
-4. **Implementation**
-   - Implement protocol components incrementally.
-   - Develop transport, authentication, and encryption layers.
-   - Integrate Linux networking through TUN/TAP.
-   - Build the CLI and background service.
+If the service fails five times in a minute, systemd stops trying. See [Troubleshooting](docs/TROUBLESHOOTING.md#the-service-does-not-start).
 
-## AI-Assisted Development
+## Known limitations
 
-This project contains code generated with the assistance of AI tools.
+- **The cryptography and the login to the official service had a source review with AI assistance only. No human cryptographer has reviewed them.** The protocol also has [known weaknesses](docs/SECURITY.md#known-limits) that this client cannot remove.
+- There is no kill switch. When the VPN goes down, programs may use another network path.
+- Network passwords are kept in memory only. You need them only to join a network.
+- Only IPv4 works inside the VPN.
+- Public network search and member administration are not available.
+- Games and other programs are mostly untested.
+- No run of several hours was made with these programs. The longest recorded run, with an older package, took about three hours over direct TCP only.
+- The packages are not signed. `SHA256SUMS` finds a damaged download, but does not prove who made it.
 
-AI-generated contributions are part of the current development process and should not be assumed to be fully verified, production-ready, or correct without review and testing.
+## Documentation
 
-The codebase is still being refined. Some comments and documentation may be verbose, repetitive, or inconsistent. Cleaning up and standardizing code comments is planned as part of the ongoing maintenance work.
+| Document | Content |
+|---|---|
+| [User guide](docs/USER_GUIDE.md) | daily use |
+| [Installation](docs/INSTALLATION.md) | build, install, update, remove |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | common problems |
+| [Architecture](docs/ARCHITECTURE.md) | how the parts work together |
+| [Protocol](docs/PROTOCOL.md) | what is known about the network protocol |
+| [Security model](docs/SECURITY.md) | threat model, rules and limits |
+| [Validation](docs/VALIDATION.md) | what was tested and what was not |
+| [Development](docs/DEVELOPMENT.md) | build, tests and conventions |
 
-## Building
+## Contributing
 
-### Requirements
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). For questions, see [SUPPORT.md](SUPPORT.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
-- Rust toolchain
-- Cargo
+Do not report a vulnerability in a public issue. Follow the [security policy](SECURITY.md).
 
-### Compile
+## Licence
 
-    cargo build
+GPL-3.0-only. The file `LICENSE` has the text. The programs contain Rust crates of other authors, for example [Slint](https://slint.dev), which is used under the GPL. Each package has the list with their licences in `THIRD_PARTY_LICENSES.txt`.
 
-### Run
+Parts of the source come from an earlier version of this project under the MIT License. The file `NOTICE` has that text and must stay with every copy.
 
-    cargo run -- --help
+## Disclaimer
 
-**Note:** Since the project is still in early development, the available commands and functionality may be limited.
-
-## Legal Notice
-
-This project is an independent reverse engineering effort intended for interoperability, research, and educational purposes.
-
-- It does not use or distribute code from Famatech Corp.
-- It does not depend on Wine, ZeroTier, Tailscale, Hamachi, or other VPN services.
-- It does not introduce custom cryptographic algorithms.
-- Radmin VPN and Famatech are trademarks of their respective owners.
-
-This project is not affiliated with, endorsed by, or supported by Famatech Corp.
-
-## License
-
-This project is licensed under the [MIT License](LICENSE).
+The program comes without any warranty. The official service can change at any time, and the client may then stop working. You are responsible for respecting the terms of the services you use and the law where you live.

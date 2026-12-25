@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="401" height="64" viewBox="0 0 401 64">
+<defs>
+  <linearGradient id="violet" x1="0" y1="0" x2="0.7" y2="1">
+    <stop stop-color="#8655F4"/>
+    <stop offset=".52" stop-color="#6742DE"/>
+    <stop offset="1" stop-color="#4826B8"/>
+  </linearGradient>
+</defs>
+<path fill="url(#violet)" d="M32 2C46 2 52 2 57 7S62 18 62 32 62 52 57 57 46 62 32 62 12 62 7 57 2 46 2 32 2 12 7 7 18 2 32 2Z"/>
+<path fill="#FFFFFF" d="M12 22L21 13H36C45 13 51 18.5 51 27C51 33.5 47 38.5 40.5 40.25L52 52H39L19 31.5H36C39.5 31.5 41.5 29.75 41.5 26.75S39.5 22 36 22Z"/>
+<circle fill="#83FFEB" cx="18" cy="46" r="6"/>
+<path transform="translate(80 2)" fill="#19152F" fill-rule="evenodd" d="M0 10H15C32 10 33 33 19 36L29 48H21L6 31H14C24 31 24 16 14 16H6V48H0Z"/>
+<path transform="translate(112 2)" fill="#19152F" fill-rule="evenodd" d="M0 21H6V37Q6 43 12 43Q19 43 19 36V21H25V48H19V45C13 52 0 49 0 38Z"/>
+<path transform="translate(142 2)" fill="#19152F" fill-rule="evenodd" d="M21 23L19 28C15 25 6 24 6 29C6 33 22 30 22 40C22 50 8 51 0 46L2 41C7 45 16 45 16 41C16 36 0 39 0 29C0 20 13 18 21 23Z"/>
+<path transform="translate(167 2)" fill="#19152F" fill-rule="evenodd" d="M5 14H11V21H19V26H11V39Q11 45 19 42V47Q5 52 5 40V26H0V21H5Z"/>
+<path transform="translate(191 2)" fill="#19152F" fill-rule="evenodd" d="M0 21H6V24Q14 16 22 25C29 16 42 20 42 32V48H36V32C36 23 24 24 24 33V48H18V32C18 23 6 24 6 33V48H0Z"/>
+<path transform="translate(240 2)" fill="#19152F" fill-rule="evenodd" d="M0 21H6V48H0ZM-1 13A4 4 0 1 0 7 13A4 4 0 1 0-1 13Z"/>
+<path transform="translate(253 2)" fill="#19152F" fill-rule="evenodd" d="M0 21H6V24C12 17 25 19 25 31V48H19V32C19 23 6 24 6 33V48H0Z"/>
+<path transform="translate(294 2)" fill="#6742DE" fill-rule="evenodd" d="M0 10H7L18 40L29 10H36L21 48H15Z"/>
+<path transform="translate(334 2)" fill="#6742DE" fill-rule="evenodd" d="M0 10H15C33 10 33 36 15 36H6V48H0ZM6 16V30H14C25 30 25 16 14 16Z"/>
+<path transform="translate(367 2)" fill="#6742DE" fill-rule="evenodd" d="M0 48V10H6L26 37V10H32V48H26L6 21V48Z"/>
+</svg>

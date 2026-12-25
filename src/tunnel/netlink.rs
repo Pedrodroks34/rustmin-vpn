@@ -4,13 +4,13 @@ use tracing::{debug, info};
 
 #[derive(Debug, Error)]
 pub enum NetlinkError {
-    #[error("permissão insuficiente (CAP_NET_ADMIN ou sudo requerido): {0}")]
+    #[error("no permission (CAP_NET_ADMIN or root is needed): {0}")]
     PermissionDenied(String),
-    #[error("interface de rede '{0}' não encontrada")]
+    #[error("network interface '{0}' not found")]
     InterfaceNotFound(String),
-    #[error("falha na chamada de configuração da interface: {0}")]
+    #[error("the interface could not be configured: {0}")]
     IoctlFailed(String),
-    #[error("erro de E/S na configuração da rede: {0}")]
+    #[error("I/O error while configuring the network: {0}")]
     Io(#[from] std::io::Error),
 }
 
@@ -66,7 +66,7 @@ impl InterfaceConfigurator {
                 return Err(NetlinkError::InterfaceNotFound(ifname.to_string()));
             }
             return Err(NetlinkError::IoctlFailed(format!(
-                "SIOCSIFADDR falhou: {}",
+                "SIOCSIFADDR failed: {}",
                 last_err
             )));
         }
@@ -94,13 +94,13 @@ impl InterfaceConfigurator {
         if res_mask < 0 {
             let last_err = std::io::Error::last_os_error();
             return Err(NetlinkError::IoctlFailed(format!(
-                "SIOCSIFNETMASK falhou: {}",
+                "SIOCSIFNETMASK failed: {}",
                 last_err
             )));
         }
 
         info!(
-            "Interface '{}' configurada com IP {} e máscara {}",
+            "Interface '{}' configured with IP {} and netmask {}",
             ifname, ip, netmask
         );
         Ok(())
@@ -136,12 +136,12 @@ impl InterfaceConfigurator {
                 return Err(NetlinkError::InterfaceNotFound(ifname.to_string()));
             }
             return Err(NetlinkError::IoctlFailed(format!(
-                "SIOCSIFMTU falhou: {}",
+                "SIOCSIFMTU failed: {}",
                 last_err
             )));
         }
 
-        debug!("MTU da interface '{}' configurado para {}", ifname, mtu);
+        debug!("Interface '{}' MTU set to {}", ifname, mtu);
         Ok(())
     }
 
@@ -162,11 +162,11 @@ impl InterfaceConfigurator {
         let mut ifr: libc::ifreq = unsafe { std::mem::zeroed() };
         Self::copy_ifname(ifname, &mut ifr.ifr_name)?;
 
-        let res = unsafe { libc::ioctl(sock, libc::SIOCGIFFLAGS as _, &ifr) };
+        let res = unsafe { libc::ioctl(sock, libc::SIOCGIFFLAGS as _, &mut ifr) };
         if res < 0 {
             let last_err = std::io::Error::last_os_error();
             return Err(NetlinkError::IoctlFailed(format!(
-                "SIOCGIFFLAGS falhou: {}",
+                "SIOCGIFFLAGS failed: {}",
                 last_err
             )));
         }
@@ -184,12 +184,12 @@ impl InterfaceConfigurator {
                 return Err(NetlinkError::PermissionDenied(last_err.to_string()));
             }
             return Err(NetlinkError::IoctlFailed(format!(
-                "SIOCSIFFLAGS falhou: {}",
+                "SIOCSIFFLAGS failed: {}",
                 last_err
             )));
         }
 
-        info!("Interface '{}' ativada (IFF_UP | IFF_RUNNING)", ifname);
+        info!("Interface '{}' up (IFF_UP | IFF_RUNNING)", ifname);
         Ok(())
     }
 
@@ -229,16 +229,56 @@ impl InterfaceConfigurator {
                 return Err(NetlinkError::InterfaceNotFound(ifname.to_string()));
             }
             return Err(NetlinkError::IoctlFailed(format!(
-                "SIOCSIFHWADDR falhou: {}",
+                "SIOCSIFHWADDR failed: {}",
                 last_err
             )));
         }
 
         info!(
-            "Endereço MAC da interface '{}' configurado para {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+            "Interface '{}' MAC address set to {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
             ifname, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]
         );
         Ok(())
+    }
+
+    /// Reads the MAC via ioctl (`SIOCGIFHWADDR`), not sysfs: sysfs reflects the
+    /// namespace it was mounted in, so a daemon in a new network namespace would
+    /// see a stale list. The daemon checks the VIP-derived MAC with it; without
+    /// that check the data plane would silently drop every locally sourced frame.
+    pub fn current_mac(ifname: &str) -> std::result::Result<[u8; 6], NetlinkError> {
+        let sock = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0) };
+        if sock < 0 {
+            return Err(NetlinkError::Io(std::io::Error::last_os_error()));
+        }
+
+        struct SockCloser(libc::c_int);
+        impl Drop for SockCloser {
+            fn drop(&mut self) {
+                unsafe { libc::close(self.0) };
+            }
+        }
+        let _guard = SockCloser(sock);
+
+        let mut ifr: libc::ifreq = unsafe { std::mem::zeroed() };
+        Self::copy_ifname(ifname, &mut ifr.ifr_name)?;
+
+        let res = unsafe { libc::ioctl(sock, libc::SIOCGIFHWADDR as _, &mut ifr) };
+        if res < 0 {
+            let last_err = std::io::Error::last_os_error();
+            if last_err.raw_os_error() == Some(libc::ENODEV) {
+                return Err(NetlinkError::InterfaceNotFound(ifname.to_string()));
+            }
+            return Err(NetlinkError::IoctlFailed(format!(
+                "SIOCGIFHWADDR failed: {}",
+                last_err
+            )));
+        }
+
+        let mut mac = [0u8; 6];
+        for (i, b) in mac.iter_mut().enumerate() {
+            *b = unsafe { ifr.ifr_ifru.ifru_hwaddr.sa_data[i] } as u8;
+        }
+        Ok(mac)
     }
 
     fn copy_ifname(
@@ -248,7 +288,7 @@ impl InterfaceConfigurator {
         let bytes = ifname.as_bytes();
         if bytes.len() >= libc::IFNAMSIZ {
             return Err(NetlinkError::IoctlFailed(format!(
-                "Nome da interface '{}' excede o limite IFNAMSIZ",
+                "The interface name '{}' is over the limit IFNAMSIZ",
                 ifname
             )));
         }
@@ -275,7 +315,7 @@ mod tests {
         assert!(res.is_err());
         match res.unwrap_err() {
             NetlinkError::PermissionDenied(_) | NetlinkError::InterfaceNotFound(_) => {}
-            other => panic!("Tipo de erro inesperado: {:?}", other),
+            other => panic!("Unexpected error type: {:?}", other),
         }
     }
 

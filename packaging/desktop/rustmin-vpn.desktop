@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Rustmin VPN
+GenericName=VPN client
+GenericName[pt_BR]=Cliente VPN
+Comment=Independent Linux client for Radmin VPN networks
+Comment[pt_BR]=Cliente Linux independente para redes Radmin VPN
+Exec=rustmin-gui
+Icon=rustmin-vpn
+Terminal=false
+Categories=Network;
+Keywords=vpn;rustmin;radmin;lan;games;
+StartupNotify=true
+StartupWMClass=rustmin-vpn
+SingleMainWindow=true

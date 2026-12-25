@@ -1,0 +1,410 @@
+import { Theme, Reached, Icons, Brand } from "theme.slint";
+import { Ui } from "state.slint";
+import { ThemePreview } from "types.slint";
+import { Toggle, Segmented, TextField, ActionButton, LogoMark, Panel, Divider, FollowingScroll } from "widgets.slint";
+
+component SettingsSection inherits VerticalLayout {
+    in property <string> heading;
+    spacing: 6px;
+    accessible-role: groupbox;
+    accessible-label: heading;
+    Text {
+        text: Theme.shape.badges == 2 ? "# " + heading : heading;
+        color: Theme.shape.flush ? Theme.c.muted : Theme.c.text;
+        font-size: Theme.shape.flush ? Theme.t-small : Theme.t-title;
+        font-weight: 600;
+    }
+    if Theme.shape.flush: Divider { }
+    Panel {
+        VerticalLayout {
+            padding: Theme.shape.flush ? 0px : 14px;
+            padding-top: Theme.shape.flush ? 6px : 10px;
+            padding-bottom: Theme.shape.flush ? 6px : 10px;
+            spacing: 8px;
+            @children
+        }
+    }
+}
+
+component SettingRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> description;
+    spacing: 16px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        horizontal-stretch: 1;
+        Text {
+            text: label;
+            color: Theme.c.text;
+            font-size: Theme.t-body;
+            wrap: word-wrap;
+        }
+        if description != "": Text {
+            text: description;
+            color: Theme.c.muted;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}
+
+/// A small drawing of the main window as the theme builds it.
+component ThemeSketch inherits Rectangle {
+    in property <ThemePreview> p;
+    property <length> gap: p.flush ? 0px : 3px;
+    property <length> inset: p.flush ? 0px : 4px;
+    property <color> panel: p.glass ? p.panel : p.surface;
+    border-radius: Theme.r-control;
+    background: p.glass ? @linear-gradient(140deg, p.glass-from 0%, p.glass-middle 55%, p.glass-to 100%) : p.bg;
+    border-width: 1px;
+    border-color: p.border;
+    clip: true;
+    VerticalLayout {
+        Rectangle {
+            height: 11px;
+            background: panel;
+            Rectangle { x: 5px; width: 5px; height: 5px; border-radius: 2.5px; background: p.accent; }
+            Rectangle { x: 14px; width: 26px; height: 3px; background: p.text; }
+            Rectangle { x: parent.width - 16px; width: 11px; height: 5px; border-radius: min(p.radius, 2.5px); background: p.ok; }
+            if p.flush: Rectangle { y: parent.height - 1px; height: 1px; background: p.border; }
+        }
+        VerticalLayout {
+            padding: inset;
+            spacing: gap;
+            if p.metrics == 0 || p.metrics == 3: HorizontalLayout {
+                height: p.metrics == 3 ? 16px : 11px;
+                spacing: gap;
+                for i in 4: Rectangle {
+                    background: panel;
+                    border-radius: min(p.radius, 3px);
+                    Rectangle { x: 3px; y: 3px; width: 8px; height: 3px; background: p.text; }
+                    if p.metrics == 3: Rectangle { x: 3px; y: 10px; width: parent.width - 6px; height: 2px; background: p.accent; }
+                }
+            }
+            if p.metrics == 1: HorizontalLayout {
+                height: 9px;
+                padding-left: 5px;
+                spacing: 8px;
+                for i in 4: Rectangle { y: 3px; height: 3px; background: p.text; }
+                Rectangle { width: 1px; }
+            }
+            if p.metrics == 2: Rectangle {
+                height: 8px;
+                Rectangle { x: 5px; y: 3px; width: parent.width * 0.6; height: 2px; background: p.muted; }
+            }
+            HorizontalLayout {
+                spacing: gap;
+                vertical-stretch: 1;
+                Rectangle {
+                    horizontal-stretch: 2;
+                    background: panel;
+                    border-radius: min(p.radius, 3px);
+                    for i in (p.flush ? 5 : 4): Rectangle {
+                        y: 4px + i * (p.flush ? 7px : 8px);
+                        x: 0;
+                        height: 5px;
+                        Rectangle { x: 5px; width: 4px; height: 4px; border-radius: p.mono ? 0px : 2px; background: i < 2 ? p.ok : p.muted; }
+                        Rectangle { x: 13px; width: parent.width * (i == 1 ? 0.45 : 0.32); height: 2px; background: i < 2 ? p.text : p.muted; }
+                        Rectangle { x: parent.width - 16px; width: 11px; height: p.metrics == 0 || p.glass ? 4px : 2px; border-radius: min(p.radius, 2px); background: i < 2 ? p.ok : p.muted; }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: panel;
+                    border-radius: min(p.radius, 3px);
+                    if p.side-map: Rectangle {
+                        width: 18px;
+                        height: 18px;
+                        border-radius: 9px;
+                        border-width: 1px;
+                        border-color: p.accent;
+                        Rectangle { width: 4px; height: 4px; border-radius: 2px; background: p.accent; }
+                    }
+                    if p.flush: Rectangle { x: 0; width: 1px; background: p.border; }
+                }
+            }
+        }
+    }
+}
+
+component ThemePreviewCard inherits Rectangle {
+    in property <ThemePreview> p;
+    in property <bool> active;
+    in property <bool> focused;
+    callback picked();
+    height: 116px;
+    horizontal-stretch: 1;
+    preferred-width: 1px;
+    min-width: 0;
+    border-radius: Theme.r-panel;
+    background: active ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    border-width: active ? 2px : 1px;
+    border-color: active ? Theme.c.accent : Theme.c.border;
+    accessible-role: radio-button;
+    accessible-label: p.name;
+    accessible-checkable: true;
+    accessible-checked: active;
+    accessible-action-default => { picked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+    VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+        ThemeSketch { p: root.p; vertical-stretch: 1; }
+        Text {
+            text: p.name;
+            color: Theme.c.text;
+            font-size: Theme.t-small;
+            font-weight: active ? 600 : 400;
+            horizontal-alignment: center;
+        }
+    }
+    if focused: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: Theme.r-panel == 0px ? 0px : Theme.r-panel + 3px;
+        border-width: 2px;
+        border-color: Theme.c.text;
+    }
+}
+
+/// One stop for the Tab key. The arrows change the theme at once, as in every group of choices.
+component ThemeChoice inherits Rectangle {
+    property <int> columns: 4;
+    height: 2 * 116px + 10px;
+    accessible-role: radio-group;
+    accessible-label: @tr("Theme");
+    function go(to: int) {
+        if to >= 0 && to < Ui.themes.length { Ui.theme-changed(to); }
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        enabled: Theme.layer == 0;
+        changed has-focus => { if self.has-focus { Reached.show(root.absolute-position.x, root.absolute-position.y, root.height); } }
+        key-pressed(e) => {
+            if e.text == Key.RightArrow { go(Ui.theme + 1); return accept; }
+            if e.text == Key.LeftArrow { go(Ui.theme - 1); return accept; }
+            if e.text == Key.DownArrow { go(Ui.theme + columns); return accept; }
+            if e.text == Key.UpArrow { go(Ui.theme - columns); return accept; }
+            return reject;
+        }
+    }
+    for p[i] in Ui.themes: ThemePreviewCard {
+        x: mod(i, columns) * (self.width + 10px);
+        y: floor(i / columns) * (116px + 10px);
+        width: (root.width - (columns - 1) * 10px) / columns;
+        p: p;
+        active: Ui.theme == i;
+        focused: keys.has-focus && Ui.theme == i;
+        picked => { Ui.theme-changed(i); }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    FollowingScroll {
+        HorizontalLayout {
+            alignment: center;
+            padding: 16px;
+            VerticalLayout {
+                width: min(720px, root.width - 48px);
+                spacing: Theme.shape.flush ? 16px : 18px;
+                SettingsSection {
+                    heading: @tr("Appearance");
+                    ThemeChoice { }
+                    SettingRow {
+                        label: @tr("Mode");
+                        Segmented {
+                            label: @tr("Mode");
+                            options: [@tr("System"), @tr("Dark"), @tr("Light")];
+                            selected: Ui.scheme;
+                            index-picked(i) => { Ui.scheme-changed(i); }
+                        }
+                    }
+                    Toggle {
+                        label: @tr("Reduce transparency");
+                        description: @tr("The Glass theme then uses solid panels.");
+                        is-checked: Ui.reduce-transparency;
+                        value-changed(v) => { Ui.preference-toggled("reduce-transparency", v); }
+                    }
+                    Toggle {
+                        label: @tr("Reduce motion");
+                        description: @tr("The desktop setting for less motion is always followed.");
+                        is-checked: Ui.reduce-motion;
+                        value-changed(v) => { Ui.preference-toggled("reduce-motion", v); }
+                    }
+                }
+                SettingsSection {
+                    heading: @tr("Language");
+                    SettingRow {
+                        label: @tr("Interface language");
+                        Segmented {
+                            label: @tr("Interface language");
+                            options: ["Português (Brasil)", "English"];
+                            selected: Ui.language;
+                            index-picked(i) => { Ui.language-changed(i); }
+                        }
+                    }
+                }
+                SettingsSection {
+                    heading: @tr("Window");
+                    SettingRow {
+                        label: @tr("Startup mode");
+                        Segmented {
+                            label: @tr("Startup mode");
+                            options: [@tr("Last used"), @tr("Full"), @tr("Compact")];
+                            selected: Ui.startup-mode;
+                            index-picked(i) => { Ui.startup-mode-changed(i); }
+                        }
+                    }
+                    Toggle {
+                        label: @tr("Remember window size");
+                        description: @tr("Full and compact modes keep separate sizes.");
+                        is-checked: Ui.remember-size;
+                        value-changed(v) => { Ui.preference-toggled("remember-size", v); }
+                    }
+                    Toggle {
+                        label: @tr("Minimize to tray");
+                        description: Ui.tray-available ? @tr("Minimizing hides the window; the tray icon brings it back.") : @tr("Not available: no system tray was found.");
+                        is-enabled: Ui.tray-available;
+                        is-checked: Ui.minimize-to-tray;
+                        value-changed(v) => { Ui.preference-toggled("minimize-to-tray", v); }
+                    }
+                    Toggle {
+                        label: @tr("Close to tray");
+                        description: Ui.tray-available ? @tr("Closing the window keeps the app and the VPN running in the background.") : @tr("Not available: no system tray was found.");
+                        is-enabled: Ui.tray-available;
+                        is-checked: Ui.close-to-tray;
+                        value-changed(v) => { Ui.preference-toggled("close-to-tray", v); }
+                    }
+                }
+                SettingsSection {
+                    heading: @tr("Notifications");
+                    Toggle {
+                        label: @tr("Desktop notifications for connection changes");
+                        description: @tr("Members connected or lost, the VPN going off, and the service stopping.");
+                        is-checked: Ui.notifications;
+                        value-changed(v) => { Ui.preference-toggled("notifications", v); }
+                    }
+                }
+                SettingsSection {
+                    heading: @tr("Members");
+                    Toggle {
+                        label: @tr("Show offline members");
+                        is-checked: Ui.show-offline;
+                        value-changed(v) => { Ui.preference-toggled("show-offline", v); }
+                    }
+                    Toggle {
+                        label: @tr("Measure latency automatically");
+                        description: @tr("Sends one ping through the VPN to each connected member every 30 seconds.");
+                        is-checked: Ui.measure-latency;
+                        value-changed(v) => { Ui.preference-toggled("measure-latency", v); }
+                    }
+                }
+                SettingsSection {
+                    heading: @tr("Advanced");
+                    Toggle {
+                        label: @tr("Advanced diagnostics");
+                        description: @tr("Shows IDs, raw channel states and routes in the details of a member.");
+                        is-checked: Ui.diagnostics;
+                        value-changed(v) => { Ui.preference-toggled("diagnostics", v); }
+                    }
+                    SettingRow {
+                        label: @tr("Refresh interval");
+                        Segmented {
+                            label: @tr("Refresh interval");
+                            options: ["1 s", "2 s", "5 s"];
+                            selected: Ui.interval-index;
+                            index-picked(i) => { Ui.interval-changed(i); }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            field := TextField {
+                                horizontal-stretch: 1;
+                                label: @tr("Address of the VPN service (socket)");
+                                content: Ui.socket;
+                                mono: true;
+                                submitted => { Ui.socket-changed(self.content); }
+                                // Typing breaks the binding, so a change from outside is copied.
+                                property <string> stored: Ui.socket;
+                                changed stored => { self.content = Ui.socket; }
+                            }
+                            VerticalLayout {
+                                alignment: end;
+                                ActionButton {
+                                    content: @tr("Apply");
+                                    is-enabled: field.content != Ui.socket;
+                                    clicked => { Ui.socket-changed(field.content); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: end;
+                                ActionButton {
+                                    content: @tr("Use default");
+                                    clicked => { Ui.socket-reset(); field.content = Ui.socket; }
+                                }
+                            }
+                        }
+                        if Ui.socket-error != "": Text {
+                            text: Ui.socket-error;
+                            color: Theme.c.bad;
+                            font-size: Theme.t-small;
+                            wrap: word-wrap;
+                            accessible-live-region: assertive;
+                        }
+                    }
+                }
+                SettingsSection {
+                    heading: @tr("About");
+                    HorizontalLayout {
+                        spacing: 16px;
+                        LogoMark { side: 48px; }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text {
+                                text: Brand.name;
+                                color: Theme.c.text;
+                                font-size: Theme.t-title;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: Ui.version;
+                                color: Theme.c.muted;
+                                font-size: Theme.t-small;
+                                font-family: Theme.mono-font;
+                            }
+                            Text {
+                                text: @tr("An independent Linux client. Not made, endorsed or supported by Famatech.");
+                                color: Theme.c.muted;
+                                font-size: Theme.t-small;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: @tr("License: GPL-3.0-only");
+                                color: Theme.c.muted;
+                                font-size: Theme.t-small;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                padding-top: 6px;
+                                ActionButton {
+                                    content: @tr("Keyboard shortcuts");
+                                    hint: "F1";
+                                    clicked => { Ui.open-shortcuts(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

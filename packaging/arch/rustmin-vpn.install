@@ -1,0 +1,83 @@
+# Packages up to 0.1.0-7 used the name radmin-vpn for the account and the directories.
+_migrate_from_radmin_vpn() {
+  local first_install=$1 old=/var/lib/radmin-vpn new=/var/lib/rustmin-vpn name members user
+
+  if getent passwd rustmin-vpn >/dev/null; then
+    install -d -m 0700 -o rustmin-vpn -g rustmin-vpn "$new"
+    if [ -d "$old" ] && [ ! -L "$old" ] && [ ! -e "$new/identity" ] && [ ! -L "$new/identity" ]; then
+      for name in identity identidade.txt; do
+        # The old service could write here: accept only a regular file that it owned.
+        if [ "$(stat -c '%F %U' "$old/$name" 2>/dev/null)" = 'regular file radmin-vpn' ]; then
+          mv -T "$old/$name" "$new/identity" &&
+            chown -h rustmin-vpn:rustmin-vpn "$new/identity" &&
+            echo ":: Moved the device identity to $new/identity"
+          break
+        fi
+      done
+    fi
+  fi
+  if [ ! -e "$new/identity" ] && [ ! -L "$new/identity" ]; then
+    for name in identity identidade.txt; do
+      if [ -e "$old/$name" ] || [ -L "$old/$name" ]; then
+        echo "WARNING: the device identity $old/$name was not moved."
+        echo '         Do not start the service yet, or this computer registers as a new device.'
+        echo "         Check the file, then move it to $new/identity (owner rustmin-vpn, mode 0600)."
+      fi
+    done
+  fi
+
+  # The rest runs only once. A later upgrade must not bring back a configuration or a member
+  # that the administrator removed.
+  [ "$first_install" = yes ] || return 0
+  members=$(getent group radmin-vpn | cut -d: -f4)
+  if ! getent group rustmin-vpn >/dev/null; then
+    echo 'WARNING: the group rustmin-vpn does not exist, so the old configuration and members were not copied.'
+    echo "         Members of the old group: ${members:-none}"
+    return 0
+  fi
+  if [ -f /etc/radmin-vpn/config.toml ] && [ ! -e /etc/rustmin-vpn/config.toml ]; then
+    # The file can hold a password, so only root and the service can read the copy.
+    install -D -m 0640 -g rustmin-vpn /etc/radmin-vpn/config.toml /etc/rustmin-vpn/config.toml &&
+      echo ':: Copied the configuration to /etc/rustmin-vpn/config.toml'
+  fi
+  for user in ${members//,/ }; do
+    gpasswd -a "$user" rustmin-vpn >/dev/null &&
+      echo ":: $user could control the VPN before and is now in the group rustmin-vpn"
+  done
+}
+
+_prepare() {
+  if [ -e /usr/local/share/rustmin-vpn/manifest ]; then
+    echo "WARNING: an installation in /usr/local hides this package. Remove it: sudo /usr/local/share/rustmin-vpn/uninstall.sh"
+  fi
+  local first_install=yes
+  if getent group rustmin-vpn >/dev/null; then first_install=no; fi
+  systemd-sysusers rustmin-vpn.conf >/dev/null 2>&1 || true
+  LC_ALL=C _migrate_from_radmin_vpn "$first_install" || true
+}
+
+post_install() {
+  _prepare
+  echo ':: Add yourself to the rustmin-vpn group to control the VPN:'
+  echo '     usermod -aG rustmin-vpn <user>'
+  echo ':: Start the daemon with: systemctl start rustmin-vpn.service'
+  echo ':: Start it at boot with:  systemctl enable rustmin-vpn.service'
+}
+
+post_upgrade() {
+  echo ':: Restarting rustmin-vpn.service if it is running. The VPN returns to the state that you chose.'
+  echo ':: If it stays off after an update from 0.1.0-10 or earlier, turn it on once. The networks come back.'
+  _prepare
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl try-restart rustmin-vpn.service >/dev/null 2>&1 || true
+}
+
+pre_remove() {
+  systemctl disable --now rustmin-vpn.service >/dev/null 2>&1 || true
+}
+
+post_remove() {
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  echo ':: Kept: /var/lib/rustmin-vpn (device identity), /etc/rustmin-vpn and the account rustmin-vpn.'
+  echo ':: The installation guide says how to delete them.'
+}

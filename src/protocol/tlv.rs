@@ -8,8 +8,8 @@ pub const MAX_TLV_VALUE_SIZE: usize = 65527;
 pub const MAX_TLV_MESSAGE_SIZE: usize = 65535;
 pub const MAX_TLV_RECORDS_PER_MESSAGE: usize = 1024;
 pub const MAX_STRING_LEN: usize = 4096;
-pub const MAX_FIO_ESCRITA: usize = 512;
-pub const MAX_UNIDADES_ESCRITA: usize = 256;
+pub const MAX_WIRE_TEXT_LEN: usize = 512;
+pub const MAX_TEXT_UNITS: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TlvTag(pub u32);
@@ -51,20 +51,15 @@ impl TlvTag {
 
     pub fn tlv_type(&self) -> TlvType {
         match (self.0 >> 24) as u8 {
+            0x00 => TlvType::Compound,
             0x01 => TlvType::U32,
             0x02 => TlvType::U64,
-            0x03 => TlvType::I32,
-            0x04 => TlvType::Bool,
-            0x05 => TlvType::Float,
-            0x06 => TlvType::Double,
-            0x08 => TlvType::Compound,
+            0x03 => TlvType::Raw,
             0x09 => TlvType::Buffer,
-            0x0A => TlvType::DateTime,
-            0x0B => TlvType::StringUtf8,
-            0x0C => TlvType::Object,
-            0x0D => TlvType::List,
-            0x0E => TlvType::Map,
-            0x0F => TlvType::Raw,
+            0x0A => TlvType::Raw,
+            0x0B => TlvType::Bool,
+            0x0D => TlvType::Guid,
+            0x0E => TlvType::Raw,
             other => TlvType::Unknown(other),
         }
     }
@@ -111,79 +106,77 @@ pub struct TlvRecord {
 
 #[derive(Debug, Clone, Error, PartialEq, Eq)]
 pub enum TlvError {
-    #[error("buffer insuficiente para cabeçalho TLV: necessário 8 bytes, disponível {0}")]
+    #[error("buffer too small for a TLV header: 8 bytes needed, {0} available")]
     IncompleteHeader(usize),
 
-    #[error(
-        "buffer insuficiente para valor TLV: necessário {needed} bytes, disponível {available}"
-    )]
+    #[error("buffer too small for a TLV value: {needed} bytes needed, {available} available")]
     IncompleteValue { needed: usize, available: usize },
 
-    #[error("tamanho inválido para tipo U32: esperado 4 bytes, encontrado {0}")]
+    #[error("invalid size for type U32: expected 4 bytes, found {0}")]
     InvalidU32Length(usize),
 
-    #[error("tamanho inválido para tipo U64: esperado 8 bytes, encontrado {0}")]
+    #[error("invalid size for type U64: expected 8 bytes, found {0}")]
     InvalidU64Length(usize),
 
-    #[error("tamanho inválido para tipo I32: esperado 4 bytes, encontrado {0}")]
+    #[error("invalid size for type I32: expected 4 bytes, found {0}")]
     InvalidI32Length(usize),
 
-    #[error("tamanho inválido para tipo BOOL: esperado 1 ou 4 bytes, encontrado {0}")]
+    #[error("invalid size for type BOOL: expected 1 or 4 bytes, found {0}")]
     InvalidBoolLength(usize),
 
-    #[error("divergência entre valor lógico e representação binária do tipo BOOL")]
+    #[error("the logical value and the bytes of type BOOL differ")]
     BoolValueMismatch,
 
-    #[error("tamanho inválido para tipo FLOAT: esperado 4 bytes, encontrado {0}")]
+    #[error("invalid size for type FLOAT: expected 4 bytes, found {0}")]
     InvalidFloatLength(usize),
 
-    #[error("tamanho inválido para tipo DOUBLE: esperado 8 bytes, encontrado {0}")]
+    #[error("invalid size for type DOUBLE: expected 8 bytes, found {0}")]
     InvalidDoubleLength(usize),
 
-    #[error("string UTF-8 excede o limite máximo permitido ({max} bytes, encontrado {size})")]
+    #[error("UTF-8 string over the limit ({max} bytes, found {size})")]
     StringTooLarge { size: usize, max: usize },
 
-    #[error("conteúdo de string inválido para UTF-8: {0}")]
+    #[error("invalid string content for UTF-8: {0}")]
     InvalidUtf8(#[from] std::str::Utf8Error),
 
-    #[error("tamanho TLV ({0} bytes) excede o limite máximo permitido")]
+    #[error("the TLV size ({0} bytes) is over the limit")]
     ValueTooLarge(usize),
 
-    #[error("mensagem TLV excede o tamanho máximo permitido ({max} bytes, encontrado {size})")]
+    #[error("TLV message over the limit ({max} bytes, found {size})")]
     MessageTooLarge { size: usize, max: usize },
 
-    #[error("quantidade de registros TLV excede o limite permitido ({0})")]
+    #[error("the number of TLV records is over the limit ({0})")]
     TooManyRecords(usize),
 
-    #[error("estouro aritmético no cálculo de tamanho da mensagem TLV")]
+    #[error("overflow in the size of the TLV message")]
     SizeOverflow,
 
-    #[error("profundidade máxima excedida")]
-    FundoDemais,
+    #[error("maximum depth exceeded")]
+    TooDeep,
 
-    #[error("caractere inválido em asciiz")]
-    AsciizInvalido,
+    #[error("invalid character in asciiz")]
+    InvalidAsciiz,
 
-    #[error("tipo incompatível para tag TLV: esperado {expected:?}, encontrado {actual}")]
+    #[error("wrong type for the TLV tag: expected {expected:?}, found {actual}")]
     TypeMismatch {
         expected: TlvType,
         actual: &'static str,
     },
 
-    #[error("tamanho inválido para texto: esperado par entre 2 e 8192 bytes, encontrado {0}")]
-    TextoTamanho(usize),
+    #[error("invalid size for text: expected an even size from 2 to 8192 bytes, found {0}")]
+    InvalidTextLength(usize),
 
-    #[error("texto sem terminador 0x0001")]
-    SemTerminador,
+    #[error("text without the terminator 0x0001")]
+    MissingTerminator,
 
-    #[error("espaço insuficiente para conversão UTF-8")]
-    SemEspaco,
+    #[error("not enough space for the UTF-8 conversion")]
+    NoSpace,
 
-    #[error("texto excede o limite de unidades de escrita (256)")]
-    TextoLongo,
+    #[error("the text is over the limit of written units (256)")]
+    TextTooLong,
 
-    #[error("caractere de controle não permitido no texto")]
-    Controle,
+    #[error("control character not allowed in the text")]
+    ControlCharacter,
 }
 
 impl TlvRecord {
@@ -359,6 +352,9 @@ impl TlvRecord {
                 | (TlvValue::Double(_), TlvType::Double)
                 | (TlvValue::Buffer(_), TlvType::Buffer)
                 | (TlvValue::StringUtf8(_), TlvType::StringUtf8)
+                // A guid (0x0d) carries the same bytes as a raw value on the wire;
+                // the type only labels the field.
+                | (TlvValue::Raw(_), TlvType::Guid)
                 | (
                     TlvValue::Raw(_),
                     TlvType::Compound
@@ -366,6 +362,7 @@ impl TlvRecord {
                         | TlvType::Object
                         | TlvType::List
                         | TlvType::Map
+                        | TlvType::Raw
                         | TlvType::Unknown(_)
                 )
         );
@@ -466,7 +463,7 @@ impl TlvRecord {
 
     pub fn to_bytes(&self) -> Vec<u8> {
         self.try_to_bytes()
-            .expect("falha ao serializar TlvRecord: restrições de formato ou tamanho violadas")
+            .expect("failed to serialize TlvRecord: format or size constraints violated")
     }
 
     pub fn parse(input: &[u8]) -> Result<(Self, usize), TlvError> {
@@ -477,7 +474,7 @@ impl TlvRecord {
         let length = u32::from_be_bytes(input[0..4].try_into().unwrap()) as usize;
         let tag = TlvTag(u32::from_be_bytes(input[4..8].try_into().unwrap()));
 
-        if length > MAX_TLV_VALUE_SIZE {
+        if length > MAX_BYTES {
             return Err(TlvError::ValueTooLarge(length));
         }
 
@@ -606,7 +603,7 @@ impl TlvMessage {
 
     pub fn add(&mut self, record: TlvRecord) {
         self.try_add(record)
-            .expect("falha ao adicionar registro na mensagem TLV: limites de tamanho ou quantidade excedidos");
+            .expect("failed to add record to TLV message: size or count limits exceeded");
     }
 
     pub fn try_add_u32(&mut self, tag: TlvTag, val: u32) -> Result<(), TlvError> {
@@ -738,20 +735,20 @@ impl TlvMessage {
 
     pub fn to_bytes(&self) -> Vec<u8> {
         self.try_to_bytes()
-            .expect("falha ao serializar TlvMessage: mensagem excede limites permitidos")
+            .expect("failed to serialize TlvMessage: message exceeds allowed limits")
     }
 
     pub fn parse(mut input: &[u8]) -> Result<Self, TlvError> {
-        if input.len() > MAX_TLV_MESSAGE_SIZE {
+        if input.len() > MAX_BYTES {
             return Err(TlvError::MessageTooLarge {
                 size: input.len(),
-                max: MAX_TLV_MESSAGE_SIZE,
+                max: MAX_BYTES,
             });
         }
 
         let mut records = Vec::new();
         while !input.is_empty() {
-            if records.len() >= MAX_TLV_RECORDS_PER_MESSAGE {
+            if records.len() >= MAX_RECORDS {
                 return Err(TlvError::TooManyRecords(records.len()));
             }
             let (rec, consumed) = TlvRecord::parse(input)?;
@@ -762,73 +759,80 @@ impl TlvMessage {
     }
 }
 
-/// Constantes do Codificador (§2.1, §2.6).
-pub const MAX_PROFUNDIDADE: usize = 8;
+pub const MAX_DEPTH: usize = 8;
 pub const MAX_BYTES: usize = 4 * 1024 * 1024;
-pub const MAX_REGISTROS: usize = 16384;
+pub const MAX_RECORDS: usize = 16384;
 
-/// Converte uma string UTF-8 para o formato "fio" (UTF-16BE com terminador 0x0001).
-///
-/// Retorna o número de bytes escritos no buffer.
-fn texto_para_fio(utf8: &str, buf: &mut [u8]) -> Result<usize, TlvError> {
-    let bytes = utf8.as_bytes();
-    if bytes.len() % 2 != 0 {
-        return Err(TlvError::TextoTamanho(bytes.len()));
+fn text_to_wire(utf8: &str, buf: &mut [u8]) -> Result<usize, TlvError> {
+    let mut n = 0usize;
+    let mut units = 0usize;
+    for c in utf8.chars() {
+        let cp = c as u32;
+        if cp < 0x20 || (0x7f..=0x9f).contains(&cp) {
+            return Err(TlvError::ControlCharacter);
+        }
+        units += if cp >= 0x10000 { 2 } else { 1 };
+        if units > MAX_TEXT_UNITS {
+            return Err(TlvError::TextTooLong);
+        }
+        let mut buf_utf16 = [0u16; 2];
+        for unit in c.encode_utf16(&mut buf_utf16) {
+            if n + 2 > buf.len() - 2 {
+                return Err(TlvError::NoSpace);
+            }
+            buf[n..n + 2].copy_from_slice(&unit.to_be_bytes());
+            n += 2;
+        }
     }
-    if bytes.len() + 2 > buf.len() {
-        return Err(TlvError::SemEspaco);
-    }
-    buf[..bytes.len()].copy_from_slice(bytes);
-    buf[bytes.len()] = 0;
-    buf[bytes.len() + 1] = 1;
-    Ok(bytes.len() + 2)
+    buf[n] = 0;
+    buf[n + 1] = 1;
+    Ok(n + 2)
 }
 
-/// Codificador de mensagens TLV com suporte a contêineres aninhados (§2.6).
-pub struct Codificador {
+pub struct TlvEncoder {
     w: Vec<u8>,
     total: usize,
-    abertos: [usize; MAX_PROFUNDIDADE],
-    nivel: usize,
+    open_offsets: [usize; MAX_DEPTH],
+    depth: usize,
 }
 
-impl Codificador {
+impl TlvEncoder {
     pub fn new() -> Self {
         Self {
             w: Vec::new(),
             total: 0,
-            abertos: [0; MAX_PROFUNDIDADE],
-            nivel: 0,
+            open_offsets: [0; MAX_DEPTH],
+            depth: 0,
         }
     }
 
-    pub fn new_with_buffer(buf: &mut [u8]) -> Self {
+    pub fn new_with_buffer(_buf: &mut [u8]) -> Self {
         Self {
             w: Vec::new(),
             total: 0,
-            abertos: [0; MAX_PROFUNDIDADE],
-            nivel: 0,
+            open_offsets: [0; MAX_DEPTH],
+            depth: 0,
         }
     }
 
-    pub fn mensagem(&mut self, direcao: TlvTag, op: u32) -> Result<(), TlvError> {
-        self.int32(direcao, op)
+    pub fn message(&mut self, direction: TlvTag, op: u32) -> Result<(), TlvError> {
+        self.int32(direction, op)
     }
 
-    pub fn registro(&mut self, tag: TlvTag, valor: &[u8]) -> Result<(), TlvError> {
-        if self.nivel >= MAX_PROFUNDIDADE {
-            return Err(TlvError::FundoDemais);
+    pub fn record(&mut self, tag: TlvTag, value: &[u8]) -> Result<(), TlvError> {
+        if self.depth >= MAX_DEPTH {
+            return Err(TlvError::TooDeep);
         }
-        let len = valor.len();
+        let len = value.len();
         if len > MAX_TLV_VALUE_SIZE {
             return Err(TlvError::ValueTooLarge(len));
         }
-        let header = (tag.0 << 24) | len as u32;
+        let _header = (tag.0 << 24) | len as u32;
         let mut header_buf = [0u8; TLV_HEADER_SIZE];
         header_buf[0..4].copy_from_slice(&(len as u32).to_be_bytes());
         header_buf[4..8].copy_from_slice(&tag.0.to_be_bytes());
         self.w.extend_from_slice(&header_buf);
-        self.w.extend_from_slice(valor);
+        self.w.extend_from_slice(value);
         self.total += TLV_HEADER_SIZE + len;
         Ok(())
     }
@@ -837,63 +841,63 @@ impl Codificador {
         debug_assert_eq!(tag.tlv_type(), TlvType::U32);
         let mut b = [0u8; 4];
         b.copy_from_slice(&v.to_be_bytes());
-        self.registro(tag, &b)
+        self.record(tag, &b)
     }
 
     pub fn int64(&mut self, tag: TlvTag, v: u64) -> Result<(), TlvError> {
         debug_assert_eq!(tag.tlv_type(), TlvType::U64);
         let mut b = [0u8; 8];
         b.copy_from_slice(&v.to_be_bytes());
-        self.registro(tag, &b)
+        self.record(tag, &b)
     }
 
     pub fn flag(&mut self, tag: TlvTag, v: bool) -> Result<(), TlvError> {
         debug_assert_eq!(tag.tlv_type(), TlvType::Bool);
         let mut b = [0u8; 4];
         b[3] = if v { 1 } else { 0 };
-        self.registro(tag, &b)
+        self.record(tag, &b)
     }
 
     pub fn guid(&mut self, tag: TlvTag, v: &[u8; 16]) -> Result<(), TlvError> {
         debug_assert_eq!(tag.tlv_type(), TlvType::Guid);
-        self.registro(tag, v)
+        self.record(tag, v)
     }
 
-    pub fn binario(&mut self, tag: TlvTag, v: &[u8]) -> Result<(), TlvError> {
+    pub fn buffer(&mut self, tag: TlvTag, v: &[u8]) -> Result<(), TlvError> {
         debug_assert_eq!(tag.tlv_type(), TlvType::Buffer);
-        self.registro(tag, v)
+        self.record(tag, v)
     }
 
     pub fn blob(&mut self, tag: TlvTag, v: &[u8]) -> Result<(), TlvError> {
         debug_assert_eq!(tag.tlv_type(), TlvType::Raw);
-        self.registro(tag, v)
+        self.record(tag, v)
     }
 
-    pub fn texto(&mut self, tag: TlvTag, utf8: &str) -> Result<(), TlvError> {
-        debug_assert_eq!(tag.tlv_type(), TlvType::StringUtf8);
-        let mut buf = [0u8; MAX_FIO_ESCRITA];
-        let len = texto_para_fio(utf8, &mut buf)?;
-        self.registro(tag, &buf[..len])
+    pub fn text(&mut self, tag: TlvTag, utf8: &str) -> Result<(), TlvError> {
+        debug_assert_eq!(tag.tlv_type(), TlvType::Raw);
+        let mut buf = [0u8; MAX_WIRE_TEXT_LEN];
+        let len = text_to_wire(utf8, &mut buf)?;
+        self.record(tag, &buf[..len])
     }
 
     pub fn asciiz(&mut self, tag: TlvTag, ascii: &str) -> Result<(), TlvError> {
-        debug_assert_eq!(tag.tlv_type(), TlvType::StringUtf8);
+        debug_assert_eq!(tag.tlv_type(), TlvType::Raw);
         for b in ascii.bytes() {
             if b == 0 || b >= 0x80 {
-                return Err(TlvError::AsciizInvalido);
+                return Err(TlvError::InvalidAsciiz);
             }
         }
         let mut buf = Vec::with_capacity(ascii.len() + 1);
         buf.extend_from_slice(ascii.as_bytes());
         buf.push(0);
-        self.registro(tag, &buf)
+        self.record(tag, &buf)
     }
 
-    pub fn abrir(&mut self, tag: TlvTag) -> Result<(), TlvError> {
+    pub fn open(&mut self, tag: TlvTag) -> Result<(), TlvError> {
         debug_assert_eq!(tag.tlv_type(), TlvType::Compound);
-        debug_assert!(self.nivel < MAX_PROFUNDIDADE);
+        debug_assert!(self.depth < MAX_DEPTH);
 
-        let inicio = self.total;
+        let start = self.total;
         self.w
             .write_all(&[0u8; 4])
             .map_err(|_| TlvError::SizeOverflow)?;
@@ -902,21 +906,23 @@ impl Codificador {
             .map_err(|_| TlvError::SizeOverflow)?;
         self.total += TLV_HEADER_SIZE;
 
-        self.abertos[self.nivel] = inicio;
-        self.nivel += 1;
+        self.open_offsets[self.depth] = start;
+        self.depth += 1;
         Ok(())
     }
 
-    pub fn fechar(&mut self) -> Result<(), TlvError> {
-        if self.nivel == 0 {
-            return Err(TlvError::FundoDemais);
+    pub fn close(&mut self) -> Result<(), TlvError> {
+        if self.depth == 0 {
+            return Err(TlvError::TooDeep);
         }
-        self.nivel -= 1;
-        let desde = self.total - self.abertos[self.nivel];
-        let len = desde
+        self.depth -= 1;
+        let written = self.total - self.open_offsets[self.depth];
+        let len = written
             .checked_sub(TLV_HEADER_SIZE)
             .ok_or(TlvError::SizeOverflow)?;
-        let header_pos = self.abertos[self.nivel];
+        let header_pos = self.open_offsets[self.depth];
+        // The container length is a big-endian u32 on the wire (spec 02 §2).
+        let len: u32 = len.try_into().map_err(|_| TlvError::SizeOverflow)?;
         self.w[header_pos..header_pos + 4].copy_from_slice(&len.to_be_bytes());
         Ok(())
     }
@@ -926,15 +932,50 @@ impl Codificador {
     }
 }
 
-/// Erro específico do Codificador.
+impl Default for TlvEncoder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
-pub enum CodificadorError {
-    #[error("tamanho excede o limite")]
-    TamanhoExcedido,
-    #[error("profundidade máxima excedida")]
-    ProfundidadeExcedida,
-    #[error("contêiner não aberto")]
-    NaoAberto,
-    #[error("erro de E/S: {0}")]
+pub enum TlvEncoderError {
+    #[error("size over the limit")]
+    SizeExceeded,
+    #[error("maximum depth exceeded")]
+    DepthExceeded,
+    #[error("container not open")]
+    NotOpen,
+    #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn network_guid_keeps_type_and_bytes() {
+        let mut c = TlvEncoder::new();
+        c.guid(crate::protocol::control::TAG_NID, &[0x5a; 16])
+            .unwrap();
+        let bytes = c.into_inner();
+        assert_eq!(&bytes[..8], &[0, 0, 0, 16, 13, 0, 3, 9]);
+        assert_eq!(&bytes[8..], &[0x5a; 16]);
+    }
+
+    fn hex(s: &str) -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn text_to_wire_matches_spec() {
+        let mut buf = [0u8; 64];
+        let len = text_to_wire("Ação 𝄞!", &mut buf).unwrap();
+        let expected = hex("004100e700e3006f0020d834dd1e00210001");
+        assert_eq!(&buf[..len], expected.as_slice());
+    }
 }

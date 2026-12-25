@@ -1,0 +1,723 @@
+import { Theme, Icons, Brand } from "theme.slint";
+import { Ui } from "state.slint";
+import { IconPath, Glyph, IconButton, ActionButton, StateBadge, SessionPill, PowerToggle, Chip, Segmented, SearchBox, MetricsArea, Banner, Panel, Divider, VerticalDivider, SessionMark, CommandLine, FollowingScroll } from "widgets.slint";
+import { PeerList, ListHeadings } from "list.slint";
+import { ActivityItemView } from "events.slint";
+import { Graph } from "activity.slint";
+
+component PageTab inherits Rectangle {
+    in property <string> label;
+    in property <int> page;
+    property <bool> active: Ui.page == page;
+    property <int> look: Theme.shape.badges;
+    min-width: t.preferred-width + 20px;
+    horizontal-stretch: 0;
+    accessible-role: tab;
+    accessible-label: label;
+    accessible-item-selectable: true;
+    accessible-item-selected: active;
+    accessible-action-default => { Ui.go-to-page(page); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Ui.go-to-page(page); }
+    }
+    f := FocusScope {
+        focus-on-click: false;
+        enabled: Theme.layer == 0;
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" { Ui.go-to-page(page); return accept; }
+            return reject;
+        }
+    }
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: Theme.shape.control;
+        border-radius: Theme.r-control;
+        background: look == 1 && active ? Theme.selected : touch.has-hover && !active ? Theme.hover : transparent;
+        border-width: f.has-focus ? 2px : 0px;
+        border-color: Theme.c.accent;
+    }
+    t := Text {
+        text: look == 2 && active ? "[" + label + "]" : label;
+        color: active ? Theme.c.text : Theme.c.muted;
+        font-size: Theme.t-body;
+        font-weight: active ? 600 : 400;
+    }
+    if active && look == 0: Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: Theme.c.accent;
+    }
+}
+
+component CopyAddress inherits HorizontalLayout {
+    in property <string> address;
+    in property <color> tone-color: Theme.c.text;
+    spacing: 2px;
+    Text {
+        text: address;
+        color: tone-color;
+        font-size: Theme.t-small;
+        font-family: Theme.mono-font;
+        vertical-alignment: center;
+    }
+    IconButton {
+        side: 24px;
+        glyph: Icons.copy;
+        hint: @tr("Copy IP");
+        clicked => { Ui.copy-text(address); }
+    }
+}
+
+export component Header inherits Rectangle {
+    in property <length> window-width;
+    property <bool> stacked: Theme.shape.top-bar >= 48px;
+    height: Theme.shape.top-bar;
+    background: Theme.panel;
+    Divider { y: parent.height - 1px; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        SessionMark { y: (parent.height - self.height) / 2; }
+        if window-width >= 980px: Text {
+            text: Brand.name;
+            color: Theme.c.text;
+            font-size: Theme.t-title;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            accessible-role: tab-list;
+            accessible-label: @tr("Pages");
+            PageTab { label: @tr("Networks"); page: 0; }
+            PageTab { label: @tr("Activity"); page: 1; }
+            PageTab { label: @tr("Settings"); page: 2; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if stacked && Ui.identity.name != "": VerticalLayout {
+            alignment: center;
+            max-width: 240px;
+            Text {
+                text: Ui.identity.name;
+                color: Ui.identity.powered ? Theme.c.text : Theme.c.muted;
+                font-size: Theme.t-small;
+                font-weight: 600;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+            if Ui.identity.vip != "—": Text {
+                text: Ui.identity.vip;
+                color: Theme.c.muted;
+                font-size: Theme.t-small;
+                font-family: Theme.mono-font;
+                horizontal-alignment: right;
+            }
+        }
+        if !stacked && Ui.identity.name != "": Text {
+            max-width: 200px;
+            text: Ui.identity.name;
+            color: Ui.identity.powered ? Theme.c.text : Theme.c.muted;
+            font-size: Theme.t-body;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if !stacked && Ui.identity.vip != "—": Text {
+            text: Ui.identity.vip;
+            color: Theme.c.muted;
+            font-size: Theme.t-small;
+            font-family: Theme.mono-font;
+            vertical-alignment: center;
+        }
+        if Ui.identity.vip != "—": IconButton {
+            y: (parent.height - self.height) / 2;
+            side: min(28px, Theme.shape.control);
+            glyph: Icons.copy;
+            hint: @tr("Copy IP");
+            clicked => { Ui.copy-text(Ui.identity.vip); }
+        }
+        SessionPill {
+            y: (parent.height - self.height) / 2;
+            tone: Ui.identity.tone;
+            busy: Ui.identity.busy;
+            label: Ui.identity.status-label;
+            hint: Ui.identity.status-hint;
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            glyph: Icons.compact;
+            hint: @tr("Switch to compact mode (Ctrl+Shift+M)");
+            clicked => { Ui.switch-mode(); }
+        }
+        PowerToggle {
+            y: (parent.height - self.height) / 2;
+            powered: Ui.identity.wanted;
+            tone: Ui.identity.tone;
+            blocked: Ui.identity.blocked;
+            is-enabled: Ui.identity.can-toggle-power;
+            pending: Ui.identity.toggling;
+            can-stop: Ui.identity.can-stop;
+            toggle => { Ui.toggle-power(); }
+        }
+    }
+}
+
+export component StatusBar inherits Rectangle {
+    height: 24px;
+    background: Theme.panel;
+    Divider { y: 0; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 16px;
+        HorizontalLayout {
+            spacing: 6px;
+            horizontal-stretch: 0;
+            Rectangle {
+                y: (parent.height - 8px) / 2;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.tone(Ui.status-info.server-tone);
+            }
+            Text {
+                text: Ui.status-info.server;
+                color: Theme.c.muted;
+                font-size: Theme.t-caption;
+                vertical-alignment: center;
+            }
+        }
+        if Ui.status-info.rtt != "": Text {
+            horizontal-stretch: 0;
+            text: Ui.status-info.rtt;
+            color: Theme.c.muted;
+            font-size: Theme.t-caption;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: Ui.status-info.busy;
+            color: Theme.c.text;
+            font-size: Theme.t-caption;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-live-region: polite;
+        }
+        // On the first page the numbers above the list say the same.
+        if Ui.page != 0 && Ui.status-info.rx != "—": Text {
+            text: "↓ " + Ui.status-info.rx + "   ↑ " + Ui.status-info.tx;
+            color: Theme.c.muted;
+            font-size: Theme.t-caption;
+            font-family: Theme.mono-font;
+            vertical-alignment: center;
+        }
+        if Ui.page != 0: Text {
+            text: Ui.status-info.online;
+            color: Theme.c.muted;
+            font-size: Theme.t-caption;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// What the list shows while it has no rows.
+export component EmptyState inherits VerticalLayout {
+    in property <bool> narrow;
+    alignment: center;
+    padding: narrow ? 12px : 24px;
+    if Ui.list-empty-state == 1: Text {
+        text: @tr("Waiting for the VPN service…");
+        color: Theme.c.muted;
+        font-size: Theme.t-body;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        min-width: 0px;
+    }
+    if Ui.list-empty-state == 2: VerticalLayout {
+        spacing: 10px;
+        Text {
+            text: Ui.service.heading;
+            color: Theme.c.text;
+            font-size: Theme.t-title;
+            font-weight: 600;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            min-width: 0px;
+        }
+        Text {
+            text: Ui.service.body;
+            color: Theme.c.muted;
+            font-size: Theme.t-small;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            min-width: 0px;
+        }
+        if Ui.service.detail != "": Text {
+            text: Ui.service.detail;
+            color: Theme.c.text;
+            font-size: Theme.t-small;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            min-width: 0px;
+        }
+        if Ui.service.command != "": HorizontalLayout {
+            alignment: center;
+            CommandLine { command: Ui.service.command; }
+        }
+        HorizontalLayout {
+            alignment: center;
+            ActionButton {
+                content: @tr("Retry now");
+                clicked => { Ui.retry(); }
+            }
+        }
+        if !narrow: Text {
+            text: Ui.service.path;
+            color: Theme.c.muted;
+            font-size: Theme.t-caption;
+            font-family: Theme.mono-font;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    if Ui.list-empty-state == 3: VerticalLayout {
+        spacing: 12px;
+        Text {
+            text: @tr("You're not in any network yet.");
+            color: Theme.c.text;
+            font-size: Theme.t-title;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            min-width: 0px;
+        }
+        if !Ui.identity.powered: Text {
+            text: @tr("Turn the VPN on to join or create a network.");
+            color: Theme.c.muted;
+            font-size: Theme.t-small;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            min-width: 0px;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            ActionButton {
+                content: @tr("Join network");
+                variant: 0;
+                is-enabled: Ui.identity.powered;
+                clicked => { Ui.open-join(); }
+            }
+            ActionButton {
+                content: @tr("Create network");
+                is-enabled: Ui.identity.powered;
+                clicked => { Ui.open-create(); }
+            }
+        }
+    }
+    if Ui.list-empty-state == 6: VerticalLayout {
+        spacing: 12px;
+        Text {
+            text: Ui.identity.online ? @tr("The list of your networks is on its way.")
+                : Ui.identity.wanted ? @tr("Your networks appear here after the connection to the server.") : @tr("Turn the VPN on to see your networks.");
+            color: Theme.c.muted;
+            font-size: Theme.t-body;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            min-width: 0px;
+        }
+        if !Ui.identity.wanted && !Ui.notice.shown: HorizontalLayout {
+            alignment: center;
+            ActionButton {
+                content: @tr("Turn on");
+                variant: 0;
+                is-enabled: Ui.identity.can-toggle-power;
+                clicked => { Ui.toggle-power(); }
+            }
+        }
+    }
+    if Ui.list-empty-state == 4 || Ui.list-empty-state == 5: VerticalLayout {
+        spacing: 8px;
+        Text {
+            text: Ui.list-empty-state == 4 ? @tr("No members match \"{}\".", Ui.search) : @tr("Nobody is connected right now.");
+            color: Theme.c.text;
+            font-size: Theme.t-body;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            min-width: 0px;
+        }
+        HorizontalLayout {
+            alignment: center;
+            ActionButton {
+                content: Ui.list-empty-state == 4 ? @tr("Clear search") : @tr("Show everyone");
+                variant: 2;
+                clicked => {
+                    if Ui.list-empty-state == 4 { Ui.search = ""; Ui.search-edited(""); } else { Ui.connected-filter-changed(false); }
+                }
+            }
+        }
+    }
+}
+
+component PropertyLine inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> mono;
+    spacing: 12px;
+    accessible-role: text;
+    accessible-label: label + ": " + value;
+    Text {
+        text: label;
+        color: Theme.c.muted;
+        font-size: Theme.t-small;
+        horizontal-stretch: 0;
+    }
+    Text {
+        text: value;
+        color: Theme.c.text;
+        font-size: Theme.t-small;
+        font-family: mono ? Theme.mono-font : Theme.ui-font;
+        horizontal-alignment: right;
+        horizontal-stretch: 1;
+        overflow: elide;
+    }
+}
+
+component SelectableField inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 8px;
+    Text {
+        width: 72px;
+        text: label;
+        color: Theme.c.muted;
+        font-size: Theme.t-small;
+    }
+    TextInput {
+        text: value;
+        read-only: true;
+        color: Theme.c.text;
+        font-size: Theme.t-small;
+        font-family: Theme.mono-font;
+        single-line: true;
+    }
+}
+
+component Caption inherits Text {
+    color: Theme.c.muted;
+    font-size: Theme.t-small;
+    font-weight: 600;
+}
+
+component PeerDetailsView inherits VerticalLayout {
+    spacing: 12px;
+    VerticalLayout {
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 4px;
+            Text {
+                text: Ui.detail.name;
+                color: Theme.c.text;
+                font-size: Theme.t-heading;
+                font-weight: 600;
+                wrap: word-wrap;
+                min-width: 0px;
+                horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: start;
+                IconButton {
+                    side: 24px;
+                    glyph: Icons.close;
+                    hint: @tr("Close details");
+                    clicked => { Ui.select-peer(""); }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            if Ui.detail.vip != "—": CopyAddress { address: Ui.detail.vip; }
+            if Ui.detail.vip == "—": Text {
+                text: @tr("Address unknown");
+                color: Theme.c.muted;
+                font-size: Theme.t-small;
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Glyph {
+            y: (parent.height - self.height) / 2;
+            state: Ui.detail.state;
+        }
+        StateBadge {
+            state: Ui.detail.state;
+            label: Ui.detail.label;
+        }
+        Text {
+            text: Ui.detail.connected-for;
+            color: Theme.c.muted;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+    if Ui.detail.error != "": Banner {
+        tone: 2;
+        content: @tr("Last error");
+        detail: Ui.detail.error;
+    }
+    if Ui.detail.note != "": Text {
+        text: Ui.detail.note;
+        color: Theme.c.muted;
+        font-size: Theme.t-small;
+        wrap: word-wrap;
+    }
+    if Ui.detail.can-connect || Ui.detail.can-disconnect || Ui.detail.can-measure: HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        if Ui.detail.can-connect: ActionButton {
+            content: Ui.detail.command == 1 ? @tr("Connecting…") : @tr("Connect");
+            variant: 0;
+            pending: Ui.detail.command != 0;
+            clicked => { Ui.connect(Ui.detail.rid); }
+        }
+        if Ui.detail.can-disconnect: ActionButton {
+            content: Ui.detail.command == 2 ? @tr("Disconnecting…") : @tr("Disconnect");
+            pending: Ui.detail.command != 0;
+            clicked => { Ui.disconnect(Ui.detail.rid); }
+        }
+        if Ui.detail.can-measure: ActionButton {
+            content: Ui.detail.measuring ? @tr("Measuring…") : @tr("Measure latency");
+            pending: Ui.detail.measuring;
+            clicked => { Ui.measure(Ui.detail.rid); }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        PropertyLine { label: @tr("Latency"); value: Ui.detail.latency; mono: true; }
+        if Ui.detail.latency-measured-at != "": Text {
+            text: Ui.detail.latency-measured-at;
+            color: Theme.c.muted;
+            font-size: Theme.t-caption;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+        PropertyLine { label: @tr("Received"); value: Ui.detail.rx; mono: true; }
+        PropertyLine { label: @tr("Sent"); value: Ui.detail.tx; mono: true; }
+        for network[i] in Ui.detail.networks: PropertyLine {
+            label: i == 0 ? @tr("Member of") : "";
+            value: network;
+        }
+    }
+    if Ui.detail.can-choose-transport: VerticalLayout {
+        spacing: 6px;
+        Caption { text: @tr("Connection type"); }
+        Segmented {
+            label: @tr("Connection type");
+            manual: true;
+            options: [@tr("Automatic"), "TCP", "ENET", @tr("Relay")];
+            selected: Ui.detail.mode;
+            // Another choice can follow one that is still on its way. The last one counts.
+            is-enabled: Ui.detail.command == 0 || Ui.detail.command == 3;
+            index-picked(i) => { Ui.choose-transport(Ui.detail.rid, i); }
+        }
+        Text {
+            text: Ui.detail.transport-note;
+            color: Theme.c.muted;
+            font-size: Theme.t-caption;
+            wrap: word-wrap;
+        }
+    }
+    if Ui.diagnostics: VerticalLayout {
+        spacing: 4px;
+        Caption { text: @tr("Diagnostics"); }
+        SelectableField { label: @tr("Peer ID"); value: Ui.detail.rid-hex; }
+        SelectableField { label: @tr("Presence"); value: Ui.detail.presence; }
+        SelectableField { label: @tr("Channel"); value: Ui.detail.channel; }
+        SelectableField { label: @tr("Route"); value: Ui.detail.route; }
+    }
+}
+
+component DeviceView inherits VerticalLayout {
+    spacing: 14px;
+    // The header has the name and the address, and a notice above the list has its own words.
+    if !Theme.shape.side-map && !Ui.notice.shown && Ui.identity.status-hint != "": VerticalLayout {
+        spacing: 2px;
+        Caption { text: @tr("This device"); }
+        Text {
+            text: Ui.identity.status-hint;
+            color: Theme.c.muted;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+            min-width: 0px;
+        }
+    }
+    VerticalLayout {
+        spacing: 2px;
+        Caption { text: @tr("Recent activity"); }
+        if Ui.recent.length == 0: Text {
+            text: @tr("Nothing yet.");
+            color: Theme.c.muted;
+            font-size: Theme.t-small;
+        }
+        for item in Ui.recent: ActivityItemView { item: item; }
+        if Ui.recent.length > 0: HorizontalLayout {
+            alignment: start;
+            ActionButton {
+                content: @tr("Open activity");
+                variant: 2;
+                button-height: 26px;
+                clicked => { Ui.go-to-page(1); }
+            }
+        }
+    }
+}
+
+component SidePanel inherits Rectangle {
+    in property <length> map-height;
+    VerticalLayout {
+        spacing: Theme.shape.gap;
+        if Theme.shape.side-map && !Ui.detail.shown && Ui.identity.live: Graph {
+            small: true;
+            height: map-height;
+        }
+        Panel {
+            vertical-stretch: 1;
+            FollowingScroll {
+                VerticalLayout {
+                    alignment: start;
+                    padding: 14px;
+                    if Ui.detail.shown: PeerDetailsView { }
+                    if !Ui.detail.shown: DeviceView { }
+                }
+            }
+        }
+    }
+}
+
+component ListFilters inherits HorizontalLayout {
+    property <string> why: Ui.identity.usable ? "" : Ui.identity.blocked != "" ? Ui.identity.blocked : @tr("There are no members to show yet");
+    spacing: 6px;
+    alignment: start;
+    padding-top: (Theme.shape.control - min(28px, Theme.shape.control)) / 2;
+    Chip {
+        content: @tr("Connected only");
+        hint: why;
+        is-enabled: Ui.identity.usable;
+        active: Ui.connected-only;
+        clicked => { Ui.connected-filter-changed(!Ui.connected-only); }
+    }
+    Chip {
+        content: @tr("Hide offline");
+        hint: why;
+        is-enabled: Ui.identity.usable;
+        active: !Ui.show-offline;
+        clicked => { Ui.show-offline-changed(!Ui.show-offline); }
+    }
+    IconButton {
+        side: min(28px, Theme.shape.control);
+        glyph: Icons.chevron-double;
+        hint: why != "" ? why : Ui.all-collapsed ? @tr("Expand all") : @tr("Collapse all");
+        is-enabled: Ui.identity.usable;
+        clicked => { Ui.expand-all(Ui.all-collapsed); }
+    }
+}
+
+export component NetworksPage inherits Rectangle {
+    in property <length> window-width;
+    in property <length> window-height;
+    property <bool> side-visible: window-width >= 900px || Ui.detail.shown;
+    property <length> side-width: (window-width * 0.3).clamp(280px, 360px);
+    property <length> list-width: window-width - 2 * Theme.shape.pad - (side-visible ? side-width + Theme.shape.gap : 0px);
+    // From the window and not from the list: the details must not move the rows down between the
+    // two clicks of a double click.
+    property <bool> one-row: window-width >= 1050px;
+    // Beside the details the addresses have no room. The details show the one of the member.
+    property <bool> with-address: list-width >= 520px;
+    property <int> search-focus-request: Ui.search-focus-counter;
+    changed search-focus-request => { search.take-focus(); }
+    init => { if Ui.search-on-arrival { search.take-focus(); } }
+    property <int> opener-focus-request: Ui.opener-focus-counter;
+    changed opener-focus-request => {
+        if Ui.opener == 1 { create.take-focus(); } else { join.take-focus(); }
+    }
+    VerticalLayout {
+        padding: Theme.shape.pad;
+        spacing: Theme.shape.gap;
+        if Ui.identity.live: MetricsArea { }
+        if Ui.notice.shown: HorizontalLayout {
+            padding: Theme.shape.flush ? 8px : 0px;
+            Banner {
+                tone: Ui.notice.tone;
+                content: Ui.notice.content;
+                detail: Ui.notice.detail;
+                action: Ui.notice.action-label;
+                act => { Ui.notice-act(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.shape.gap;
+            vertical-stretch: 1;
+            Panel {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: Theme.shape.flush ? 0px : 8px;
+                    VerticalLayout {
+                        padding: Theme.shape.flush ? 8px : 0px;
+                        padding-bottom: 6px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            search := SearchBox {
+                                horizontal-stretch: 1;
+                                min-width: 150px;
+                                max-width: 320px;
+                                content <=> Ui.search;
+                                is-enabled: Ui.identity.usable;
+                                text-edited(t) => { Ui.search-edited(t); }
+                                dismissed => { Ui.list-focus-counter += 1; }
+                                go-down => { list-frame.take-focus(); }
+                            }
+                            if one-row: ListFilters { }
+                            Rectangle { horizontal-stretch: one-row ? 0 : 1; }
+                            join := ActionButton {
+                                content: @tr("Join");
+                                hint: Ui.identity.blocked != "" ? Ui.identity.blocked : @tr("Join network (Ctrl+J)");
+                                glyph: Icons.join;
+                                is-enabled: Ui.identity.powered;
+                                clicked => { Ui.open-join(); }
+                            }
+                            create := ActionButton {
+                                content: @tr("Create");
+                                hint: Ui.identity.blocked != "" ? Ui.identity.blocked : @tr("Create network (Ctrl+N)");
+                                glyph: Icons.plus;
+                                is-enabled: Ui.identity.powered;
+                                clicked => { Ui.open-create(); }
+                            }
+                        }
+                        if !one-row: ListFilters { }
+                    }
+                    if Ui.list-empty-state == 0: ListHeadings { wide: list-width >= 600px; with-address: root.with-address; }
+                    if Ui.list-empty-state != 0: EmptyState { vertical-stretch: 1; }
+                    list-frame := Rectangle {
+                        vertical-stretch: Ui.list-empty-state == 0 ? 1 : 0;
+                        preferred-height: 0px;
+                        public function take-focus() { list.take-focus(); }
+                        list := PeerList {
+                            visible: Ui.list-empty-state == 0;
+                            wide: list-width >= 600px;
+                            with-address: root.with-address;
+                        }
+                    }
+                }
+            }
+            if side-visible: Rectangle {
+                width: side-width;
+                SidePanel { map-height: min(side-width, window-height * 0.36); }
+                if Theme.shape.flush: VerticalDivider { x: 0; }
+            }
+        }
+    }
+}

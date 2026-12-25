@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = remove ]; then
+  if [ -d /run/systemd/system ]; then
+    deb-systemd-invoke stop rustmin-vpn.service >/dev/null || true
+  fi
+  systemctl disable rustmin-vpn.service >/dev/null 2>&1 || true
+fi
+
+#DEBHELPER#

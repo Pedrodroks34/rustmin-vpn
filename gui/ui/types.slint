@@ -1,0 +1,197 @@
+export struct ListRow {
+    kind: int,
+    network: string,
+    expanded: bool,
+    rid: string,
+    name: string,
+    vip: string,
+    state: int,
+    label: string,
+    /// One word for the compact window. Empty when the symbol is enough.
+    short-label: string,
+    latency: string,
+    count-label: string,
+    short-count: string,
+    selected: bool,
+    dimmed: bool,
+    hint: string,
+    can-connect: bool,
+    can-disconnect: bool,
+    can-measure: bool,
+    mode: int,
+    can-choose-transport: bool,
+    /// The command that waits for its answer: 0 none, 1 connect, 2 disconnect, 3 connection type.
+    command: int,
+}
+
+export struct Metric {
+    value: string,
+    caption: string,
+    available: bool,
+    series: string,
+    direct-bar: float,
+    relay-bar: float,
+}
+
+export struct PeerDetails {
+    shown: bool,
+    rid: string,
+    name: string,
+    vip: string,
+    state: int,
+    label: string,
+    connected-for: string,
+    error: string,
+    /// What the service does next with this member.
+    note: string,
+    latency: string,
+    latency-measured-at: string,
+    rx: string,
+    tx: string,
+    networks: [string],
+    rid-hex: string,
+    presence: string,
+    channel: string,
+    route: string,
+    can-connect: bool,
+    can-disconnect: bool,
+    can-measure: bool,
+    measuring: bool,
+    mode: int,
+    can-choose-transport: bool,
+    transport-note: string,
+    /// As in `ListRow`.
+    command: int,
+}
+
+export struct ActivityItem {
+    time-text: string,
+    full-date: string,
+    content: string,
+    glyph: int,
+    tone: int,
+    separator: string,
+    rid: string,
+}
+
+export struct GraphNodeItem {
+    rid: string,
+    name: string,
+    x: float,
+    y: float,
+    state: int,
+    extra: string,
+    dimmed: bool,
+    selected: bool,
+    label: string,
+    latency: string,
+    /// From this zoom on the name is shown.
+    name-zoom: float,
+}
+
+/// The name of a network: a point on the last ring, and the pixels from there to the name.
+export struct GraphLabel {
+    name: string,
+    x: float,
+    y: float,
+    across: length,
+    down: length,
+}
+
+export struct ThemePreview {
+    name: string,
+    /// 0 cards, 1 strip, 2 line, 3 monitoring tiles, as in `ShapeSet`.
+    metrics: int,
+    flush: bool,
+    glass: bool,
+    mono: bool,
+    side-map: bool,
+    radius: length,
+    glass-from: color,
+    glass-middle: color,
+    glass-to: color,
+    panel: color,
+    bg: color,
+    surface: color,
+    accent: color,
+    text: color,
+    muted: color,
+    ok: color,
+    border: color,
+}
+
+export struct Identity {
+    name: string,
+    vip: string,
+    /// The colour of the state, for `Theme.tone`.
+    tone: int,
+    /// Something is under way, so the state will change by itself.
+    busy: bool,
+    /// The service answers and there is something to list.
+    usable: bool,
+    /// Why nobody can join or create a network now. Empty when it is possible.
+    blocked: string,
+    /// The lists and the numbers come from a live session.
+    live: bool,
+    /// Signed in. The list of the networks can still be on its way.
+    online: bool,
+    status-label: string,
+    status-hint: string,
+    powered: bool,
+    wanted: bool,
+    can-toggle-power: bool,
+    toggling: bool,
+    /// The VPN turns off and on again, and the button can still say that it must stay off.
+    can-stop: bool,
+}
+
+export struct StatusInfo {
+    server: string,
+    server-tone: int,
+    rtt: string,
+    rx: string,
+    tx: string,
+    online: string,
+    /// A network command whose dialog was hidden.
+    busy: string,
+}
+
+export struct Notice {
+    shown: bool,
+    tone: int,
+    content: string,
+    detail: string,
+    /// Empty when nothing can be done here.
+    action-label: string,
+}
+
+export struct DialogState {
+    kind: int,
+    heading: string,
+    body: string,
+    error: string,
+    pending: bool,
+    target: string,
+    name: string,
+    delete-mode: bool,
+    /// `error` says that the result is not known yet.
+    undecided: bool,
+    /// The text of the button that goes on.
+    confirm-label: string,
+}
+
+/// Why the window cannot reach the service, and what the person can do about it.
+export struct ServiceProblem {
+    heading: string,
+    body: string,
+    /// A command to copy. Empty when no command helps.
+    command: string,
+    path: string,
+    /// What the service or the connection to it said. Empty when the heading says it all.
+    detail: string,
+}
+
+export struct Shortcut {
+    keys: string,
+    action: string,
+}

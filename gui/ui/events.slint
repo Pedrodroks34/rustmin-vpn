@@ -1,0 +1,56 @@
+import { Theme, Icons } from "theme.slint";
+import { ActivityItem } from "types.slint";
+import { IconPath, TooltipBody } from "widgets.slint";
+
+/// One line of the history. A long reason wraps, so that an error can be read without the mouse.
+export component ActivityItemView inherits Rectangle {
+    in property <ActivityItem> item;
+    height: layout.preferred-height;
+    accessible-role: list-item;
+    accessible-label: item.full-date + ", " + item.content;
+    layout := VerticalLayout {
+        if item.separator != "": Text {
+            height: 24px;
+            text: item.separator;
+            color: Theme.c.muted;
+            font-size: Theme.t-caption;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            padding-top: 5px;
+            padding-bottom: 5px;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: start;
+                Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    IconPath {
+                        size: 14px;
+                        tone-color: Theme.tone(item.tone);
+                        d: item.glyph == 0 ? Icons.power : item.glyph == 1 ? Icons.check : item.glyph == 2 ? Icons.warning
+                            : item.glyph == 3 ? Icons.join : item.glyph == 4 ? Icons.plus : item.glyph == 5 ? Icons.ring
+                            : item.glyph == 6 ? Icons.link : Icons.link-off;
+                    }
+                }
+            }
+            Text {
+                text: item.content;
+                color: Theme.c.text;
+                font-size: Theme.t-small;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 64px;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: item.time-text;
+                color: Theme.c.muted;
+                font-size: Theme.t-caption;
+                font-family: Theme.mono-font;
+            }
+        }
+    }
+    Tooltip { TooltipBody { content: item.full-date + "\n" + item.content; } }
+}

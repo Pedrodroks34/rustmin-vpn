@@ -33,15 +33,15 @@ impl FramedPacket {
 
 #[derive(Debug, thiserror::Error)]
 pub enum FramingError {
-    #[error("buffer insuficiente: são necessários {needed} bytes, apenas {available} disponíveis")]
+    #[error("buffer too small: {needed} bytes are needed, only {available} available")]
     InsufficientBuffer { needed: usize, available: usize },
-    #[error("tamanho do payload excede o limite: {size} > {max} bytes")]
+    #[error("the payload is over the limit: {size} > {max} bytes")]
     PayloadTooLarge { size: usize, max: usize },
-    #[error("tamanho de payload inválido: zero")]
+    #[error("invalid payload size: zero")]
     ZeroPayload,
-    #[error("frame truncado: EOF no cabeçalho ({available} de {needed} bytes)")]
+    #[error("truncated frame: EOF in the header ({available} of {needed} bytes)")]
     TruncatedHeader { needed: usize, available: usize },
-    #[error("frame truncado: EOF no payload ({available} de {needed} bytes)")]
+    #[error("truncated frame: EOF in the payload ({available} of {needed} bytes)")]
     TruncatedPayload { needed: usize, available: usize },
 }
 

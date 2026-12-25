@@ -1,27 +1,27 @@
 [package]
-name = "radmin-vpn"
-version = "0.1.0"
+name = "rustmin-vpn"
+version = "1.0.0"
 edition = "2021"
-description = "Cliente Linux nativo do Radmin VPN (engineering reverse, interoperável com infraestrutura oficial)"
-authors = ["radmin-vpn-linux project"]
-license = "MIT"
+description = "Unofficial native Linux client compatible with Radmin VPN"
+authors = ["Rustmin VPN project"]
+license = "GPL-3.0-only"
+default-run = "rustmin"
+
+[[bin]]
+name = "rustmin"
+path = "src/main.rs"
 
 [dependencies]
 tokio = { version = "1", features = ["full"] }
 
-rtnetlink = "0.7"
 rand = "0.8"
 
-socket2 = "0.5"
-
-reqwest = { version = "0.11", features = ["json"] }
+socket2 = { version = "0.5", features = ["all"] }
 
 openssl = "0.10"
 libc = "0.2"
 
-ring = "0.16"
 crc = "2.0"
-rustls = { version = "0.23", features = ["ring"] }
 
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
@@ -37,15 +37,11 @@ thiserror = "1"
 anyhow = "1"
 async-trait = "0.1"
 
-uuid = { version = "1", features = ["v4"] }
 zeroize = { version = "1.9.1", features = ["zeroize_derive"] }
-
-[features]
-# Servidor SRP emulado (ControlServerSession). Apenas para testes; nao e o servidor oficial.
-srp-test-emulator = []
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
 anyhow = "1"
+uuid = { version = "1", features = ["v4"] }
 
 [workspace]

@@ -1,0 +1,186 @@
+import { Palette } from "std-widgets.slint";
+
+export struct ColorSet {
+    bg: color,
+    surface: color,
+    raised: color,
+    border: color,
+    border-strong: color,
+    text: color,
+    muted: color,
+    accent: color,
+    accent-on: color,
+    ok: color,
+    warn: color,
+    bad: color,
+    info: color,
+    off: color,
+    danger-on: color,
+    dark: bool,
+}
+
+/// How a theme is built, apart from its colours. The values come from `themes::shape` in Rust.
+export struct ShapeSet {
+    /// All text in the monospaced font.
+    mono: bool,
+    /// Translucent panels over a soft gradient.
+    glass: bool,
+    /// Panels touch each other and are divided by hairlines.
+    flush: bool,
+    /// 0 cards, 1 one strip, 2 one line of text, 3 monitoring tiles.
+    metrics: int,
+    /// 0 tinted, 1 plain text, 2 text in brackets.
+    badges: int,
+    /// The map of connections stays beside the list.
+    side-map: bool,
+    top-bar: length,
+    control: length,
+    /// Every row of the list has this height, so the position of a row is exact.
+    row: length,
+    row-compact: length,
+    gap: length,
+    pad: length,
+    r-badge: length,
+    r-control: length,
+    r-panel: length,
+    r-dialog: length,
+}
+
+/// Colours of the translucent look. The alpha is already the one of the panels.
+export struct GlassSet {
+    from: color,
+    middle: color,
+    to: color,
+    panel: color,
+    edge: color,
+}
+
+export global Brand {
+    out property <string> name: "Rustmin VPN";
+}
+
+export global Theme {
+    in-out property <ColorSet> dark-colors: {
+        bg: #121019, surface: #1a1724, raised: #231f30, border: #322c44, border-strong: #6a6184,
+        text: #ece9f5, muted: #a39cb8, accent: #9b7bff, accent-on: #120c24,
+        ok: #3fcf6e, warn: #e8b339, bad: #f2665c, info: #5aa9f0, off: #8a909a, danger-on: #1a0503, dark: true,
+    };
+    in-out property <ColorSet> light-colors: dark-colors;
+    in-out property <int> scheme: 0;
+    // The scheme of the widgets can be `unknown`, which means the one of the system, so their
+    // background says which one is in use.
+    out property <bool> is-dark: scheme == 0 ? Palette.background.to-hsv().value < 0.5 : scheme == 1;
+    out property <ColorSet> c: is-dark ? dark-colors : light-colors;
+    in-out property <ShapeSet> shape: {
+        mono: false, glass: false, flush: false, metrics: 0, badges: 0, side-map: false,
+        top-bar: 52px, control: 32px, row: 34px, row-compact: 28px, gap: 10px, pad: 12px,
+        r-badge: 4px, r-control: 6px, r-panel: 8px, r-dialog: 10px,
+    };
+    in-out property <GlassSet> dark-glass;
+    in-out property <GlassSet> light-glass;
+    out property <GlassSet> g: is-dark ? dark-glass : light-glass;
+    /// Empty for the default font of Slint.
+    in-out property <string> sans-font: "";
+    in-out property <string> mono-font: "monospace";
+    in-out property <bool> reduced-motion: false;
+    /// 0 for the window, 1 while a dialog is open. The keyboard stays in the active layer.
+    in-out property <int> layer: 0;
+    /// The column of the states. The monospaced words need more room.
+    out property <length> badge-column: shape.mono ? 136px : 116px;
+    out property <duration> motion: reduced-motion ? 0ms : 120ms;
+    out property <string> ui-font: shape.mono ? mono-font : sans-font;
+
+    out property <length> t-caption: 11px;
+    out property <length> t-small: shape.mono ? 11px : 12px;
+    out property <length> t-body: shape.mono ? 12px : 13px;
+    out property <length> t-title: shape.mono ? 13px : 14px;
+    out property <length> t-heading: shape.mono ? 15px : 17px;
+    out property <length> t-metric: shape.mono ? 14px : 17px;
+
+    out property <length> r-badge: shape.r-badge;
+    out property <length> r-control: shape.r-control;
+    out property <length> r-panel: shape.r-panel;
+    out property <length> r-dialog: shape.r-dialog;
+
+    /// The window, a panel on it, and the line around a panel.
+    out property <brush> backdrop: shape.glass ? @linear-gradient(140deg, g.from 0%, g.middle 55%, g.to 100%) : c.bg;
+    out property <color> panel: shape.glass ? g.panel : c.surface;
+    out property <color> edge: shape.glass ? g.edge : c.border;
+    /// Under a tint. The text on a badge keeps its contrast on a selected row and on glass.
+    out property <color> solid: c.surface;
+    /// The inside of a field. A translucent field would show the gradient through the text.
+    out property <color> field: shape.glass ? c.bg.with-alpha(0.55) : c.bg;
+
+    out property <color> hover: c.text.with-alpha(c.dark ? 0.06 : 0.05);
+    out property <color> pressed: c.text.with-alpha(c.dark ? 0.10 : 0.09);
+    out property <color> selected: c.accent.with-alpha(c.dark ? 0.16 : 0.12);
+    out property <color> scrim: c.dark ? #00000090 : #1a1a2259;
+
+    public pure function tint(c: color) -> color {
+        return c.with-alpha(self.c.dark ? 0.14 : 0.10);
+    }
+
+    /// Text in the colour of a state on a selected row, where the colour alone is too weak.
+    /// `themes::on_selection` in Rust is the same rule, with a test of the contrast.
+    public pure function on-selection(c: color) -> color {
+        return c.mix(self.c.text, 0.6);
+    }
+
+    /// Peer states are the numbers of `PeerDisplayState` in Rust. A relay has the same blue in the
+    /// list, on the map and in the bar.
+    public pure function peer-tone(state: int) -> color {
+        if state == 4 || state == 5 || state == 12 { return c.ok; }
+        if state == 6 { return c.info; }
+        if state == 3 || state == 7 || state == 10 { return c.warn; }
+        if state == 8 || state == 9 { return c.bad; }
+        return c.off;
+    }
+
+    public pure function tone(t: int) -> color {
+        if t == 0 { return c.ok; }
+        if t == 1 { return c.warn; }
+        if t == 2 { return c.bad; }
+        if t == 3 { return c.info; }
+        return c.off;
+    }
+}
+
+/// The control that the keyboard reached last, so that a scrolled area can show it.
+export global Reached {
+    in-out property <length> left;
+    in-out property <length> top;
+    in-out property <length> bottom;
+    in-out property <int> count;
+    public function show(x: length, y: length, height: length) {
+        left = x;
+        top = y;
+        bottom = y + height;
+        count += 1;
+    }
+}
+
+export global Icons {
+    out property <string> compact: "M4 9 L9 9 L9 4 M20 9 L15 9 L15 4 M4 15 L9 15 L9 20 M20 15 L15 15 L15 20";
+    out property <string> expand: "M4 9 L4 4 L9 4 M15 4 L20 4 L20 9 M20 15 L20 20 L15 20 M9 20 L4 20 L4 15";
+    out property <string> power: "M12 3 L12 11 M6.7 7.2 A7.5 7.5 0 1 0 17.3 7.2";
+    out property <string> copy: "M8 8 L19 8 L19 19 L8 19 Z M5 15 L5 5 L15 5";
+    out property <string> search: "M4.5 10.5 A6 6 0 1 0 16.5 10.5 A6 6 0 1 0 4.5 10.5 Z M15 15 L20 20";
+    out property <string> plus: "M12 5 L12 19 M5 12 L19 12";
+    out property <string> join: "M14 4 L19 4 L19 20 L14 20 M4 12 L14 12 M10 8 L14 12 L10 16";
+    out property <string> more: "M4.5 12 A1.5 1.5 0 1 0 7.5 12 A1.5 1.5 0 1 0 4.5 12 Z M10.5 12 A1.5 1.5 0 1 0 13.5 12 A1.5 1.5 0 1 0 10.5 12 Z M16.5 12 A1.5 1.5 0 1 0 19.5 12 A1.5 1.5 0 1 0 16.5 12 Z";
+    out property <string> chevron: "M9 6 L15 12 L9 18";
+    out property <string> chevron-double: "M7 6 L12 11 L17 6 M7 13 L12 18 L17 13";
+    out property <string> link: "M10 14 L14 10 M8.5 11 L6.5 13 A3.2 3.2 0 0 0 11 17.5 L13 15.5 M15.5 13 L17.5 11 A3.2 3.2 0 0 0 13 6.5 L11 8.5";
+    out property <string> link-off: "M10 14 L14 10 M8.5 11 L6.5 13 A3.2 3.2 0 0 0 11 17.5 L13 15.5 M15.5 13 L17.5 11 A3.2 3.2 0 0 0 13 6.5 L11 8.5 M4 4 L20 20";
+    out property <string> warning: "M12 3.5 L21 19.5 L3 19.5 Z M12 9.5 L12 14 M12 16.6 L12 17";
+    out property <string> check: "M5 12.5 L10 17 L19 7.5";
+    out property <string> close: "M6 6 L18 18 M18 6 L6 18";
+    out property <string> target: "M12 3 L12 7 M12 17 L12 21 M3 12 L7 12 M17 12 L21 12 M8 12 A4 4 0 1 0 16 12 A4 4 0 1 0 8 12 Z";
+    out property <string> zoom-in: "M4.5 10.5 A6 6 0 1 0 16.5 10.5 A6 6 0 1 0 4.5 10.5 Z M15 15 L20 20 M8 10.5 L13 10.5 M10.5 8 L10.5 13";
+    out property <string> zoom-out: "M4.5 10.5 A6 6 0 1 0 16.5 10.5 A6 6 0 1 0 4.5 10.5 Z M15 15 L20 20 M8 10.5 L13 10.5";
+    out property <string> eye: "M2.5 12 Q12 4 21.5 12 Q12 20 2.5 12 Z M9.5 12 A2.5 2.5 0 1 0 14.5 12 A2.5 2.5 0 1 0 9.5 12 Z";
+    out property <string> eye-off: "M2.5 12 Q12 4 21.5 12 Q12 20 2.5 12 Z M9.5 12 A2.5 2.5 0 1 0 14.5 12 A2.5 2.5 0 1 0 9.5 12 Z M4 4 L20 20";
+    out property <string> clear: "M4 7 L20 7 M10 3.5 L14 3.5 M6.5 7 L7.5 20 L16.5 20 L17.5 7 M10.5 11 L10.5 16 M13.5 11 L13.5 16";
+    out property <string> info: "M4 12 A8 8 0 1 0 20 12 A8 8 0 1 0 4 12 Z M12 11 L12 16.5 M12 7.4 L12 7.9";
+    out property <string> ring: "M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 Z";
+}

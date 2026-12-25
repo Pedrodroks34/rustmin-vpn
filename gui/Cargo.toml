@@ -1,0 +1,25 @@
+[package]
+name = "rustmin-gui"
+version = "1.0.0"
+edition = "2021"
+description = "Desktop interface of Rustmin VPN"
+authors = ["Rustmin VPN project"]
+license = "GPL-3.0-only"
+
+[dependencies]
+libc = "0.2"
+png = "0.18.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+slint = "1.19.1"
+tokio = { version = "1", features = ["net", "rt", "rt-multi-thread", "macros", "time", "sync", "io-util"] }
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }
+
+[dev-dependencies]
+# Only for the tests of the window. The version must be the one of `slint`.
+i-slint-backend-testing = "=1.19.1"
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[workspace]

@@ -1,0 +1,289 @@
+import { Theme, Icons } from "theme.slint";
+import { Ui } from "state.slint";
+import { TextField, ActionButton, Banner, IconButton, LogoMark, Toggle } from "widgets.slint";
+
+component ShortcutLine inherits HorizontalLayout {
+    in property <string> keys-text;
+    in property <string> action;
+    spacing: 16px;
+    accessible-role: text;
+    accessible-label: action + ": " + keys-text;
+    Text {
+        text: action;
+        color: Theme.c.text;
+        font-size: Theme.t-small;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
+    }
+    Text {
+        text: keys-text;
+        color: Theme.c.muted;
+        font-size: Theme.t-small;
+        font-family: Theme.mono-font;
+        vertical-alignment: center;
+    }
+}
+
+/// 1 create, 2 join, 3 leave or delete, 4 and more are messages, 7 changes the connection type,
+/// 8 signs in again on this computer.
+export component DialogLayer inherits Rectangle {
+    background: Theme.scrim;
+    property <bool> create: Ui.dialog.kind == 1;
+    property <bool> join: Ui.dialog.kind == 2;
+    property <bool> leave: Ui.dialog.kind == 3;
+    property <bool> confirm: Ui.dialog.kind == 7 || Ui.dialog.kind == 8;
+    property <bool> info: Ui.dialog.kind >= 4 && !confirm;
+    property <bool> can-create: name.content != "" && password.content != "" && password.content == confirmation.content;
+    property <bool> can-join: name.content != "" && password.content != "";
+    /// The user ticked that the network goes away for everyone. The question can appear in the
+    /// place of the one about leaving, and a second click must not answer it.
+    property <bool> sure;
+    property <bool> asks-to-delete: leave && Ui.dialog.delete-mode;
+    changed asks-to-delete => { sure = false; settled = false; }
+    /// The clicks for the question before are over.
+    property <bool> settled;
+    Timer {
+        interval: 1s;
+        running: asks-to-delete && !settled;
+        triggered => { settled = true; }
+    }
+    property <int> kind: Ui.dialog.kind;
+    changed kind => {
+        if kind != 0 {
+            // The fields take the keyboard only while their layer is in front.
+            Theme.layer = 1;
+            take-focus();
+        }
+    }
+    // A finished command makes the fields and the buttons usable again, but not focused.
+    property <bool> pending: Ui.dialog.pending;
+    changed pending => { if kind != 0 { if pending { focus-scope.focus(); } else { take-focus(); } } }
+    TouchArea { }
+    public function close() {
+        reset-all();
+        Ui.close-dialog();
+    }
+    function send() {
+        if Ui.dialog.pending { return; }
+        if create && can-create {
+            Ui.confirm-create(name.content, password.content, confirmation.content);
+        } else if join && can-join {
+            Ui.confirm-join(name.content, password.content);
+        }
+    }
+    public function clear-passwords() {
+        password.reset();
+        confirmation.reset();
+    }
+    public function reset-all() {
+        name.reset();
+        password.reset();
+        confirmation.reset();
+        sure = false;
+    }
+    public function take-focus() {
+        if create || join {
+            if name.content == "" { name.take-focus(); } else { password.take-focus(); }
+        } else if leave || confirm {
+            cancel.take-focus();
+        } else {
+            ok.take-focus();
+        }
+    }
+    focus-scope := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        // While a command waits, closing the dialog does not stop the command.
+        KeyBinding {
+            keys: @keys(Escape);
+            enabled: Ui.dialog.kind != 0;
+            activated => { close(); }
+        }
+        frame := Rectangle {
+            width: min(parent.width - 24px, 420px);
+            height: min(head.preferred-height + body.preferred-height + foot.preferred-height, parent.height - 24px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.r-dialog;
+            background: Theme.c.surface;
+            border-width: Ui.dialog.delete-mode ? 2px : 1px;
+            border-color: Ui.dialog.delete-mode ? Theme.c.bad : Theme.c.border-strong;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000060;
+            accessible-role: groupbox;
+            accessible-label: Ui.dialog.heading;
+            accessible-description: Ui.dialog.body;
+            VerticalLayout {
+                head := HorizontalLayout {
+                    vertical-stretch: 0;
+                    padding: 20px;
+                    padding-bottom: 6px;
+                    padding-right: 12px;
+                    spacing: Ui.dialog.kind == 5 ? 12px : 4px;
+                    if Ui.dialog.kind == 5: LogoMark { side: 32px; }
+                    Text {
+                        text: Ui.dialog.heading;
+                        color: Theme.c.text;
+                        font-size: Theme.t-heading;
+                        font-weight: 600;
+                        // A name without spaces breaks inside, and the button stays in the frame.
+                        wrap: word-wrap;
+                        min-width: 0px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    VerticalLayout {
+                        alignment: start;
+                        IconButton {
+                            layer: 1;
+                            side: 28px;
+                            glyph: Icons.close;
+                            hint: @tr("Close");
+                            clicked => { close(); }
+                        }
+                    }
+                }
+                // Only the text and the fields scroll. The buttons stay in view in a small window.
+                scroll := Flickable {
+                    vertical-stretch: 1;
+                    min-height: 0;
+                    content-width: self.width;
+                    content-height: body.preferred-height;
+                    interactive: body.preferred-height > self.height;
+                    // In a small window the field with the keyboard, or a new error, comes into view.
+                    property <length> lowest: min(0px, self.height - body.preferred-height);
+                    property <bool> at-the-end: confirmation.has-focus || Ui.dialog.error != "";
+                    changed at-the-end => { self.content-y = at-the-end ? lowest : 0; }
+                    changed lowest => { if at-the-end { self.content-y = lowest; } }
+                    body := VerticalLayout {
+                        width: scroll.width;
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        spacing: 14px;
+                        if Ui.dialog.kind == 6: GridLayout {
+                            spacing-horizontal: 16px;
+                            spacing-vertical: 6px;
+                            for shortcut[i] in Ui.shortcuts: ShortcutLine {
+                                row: i;
+                                col: 0;
+                                keys-text: shortcut.keys;
+                                action: shortcut.action;
+                            }
+                        }
+                        if Ui.dialog.body != "" && Ui.dialog.kind != 6: Text {
+                            text: Ui.dialog.body;
+                            color: Theme.c.muted;
+                            font-size: Theme.t-body;
+                            wrap: word-wrap;
+                            min-width: 0px;
+                        }
+                        if asks-to-delete: Toggle {
+                            layer: 1;
+                            label: @tr("Delete this network for all members");
+                            is-enabled: !Ui.dialog.pending && settled;
+                            is-checked: sure;
+                            value-changed(v) => { sure = v; }
+                        }
+                        VerticalLayout {
+                            visible: create || join;
+                            height: create || join ? self.preferred-height : 0px;
+                            spacing: create || join ? 14px : 0px;
+                            name := TextField {
+                                layer: 1;
+                                label: @tr("Network name");
+                                is-enabled: !Ui.dialog.pending;
+                                submitted => { password.take-focus(); }
+                            }
+                            password := TextField {
+                                layer: 1;
+                                label: @tr("Password");
+                                password: true;
+                                is-enabled: !Ui.dialog.pending;
+                                submitted => { if create { confirmation.take-focus(); } else { send(); } }
+                            }
+                            confirmation := TextField {
+                                layer: 1;
+                                visible: create;
+                                height: create ? self.preferred-height : 0px;
+                                label: @tr("Confirm password");
+                                password: true;
+                                is-enabled: !Ui.dialog.pending;
+                                submitted => { send(); }
+                            }
+                        }
+                        if create && confirmation.content != "" && password.content != confirmation.content: Text {
+                            text: @tr("Passwords don't match");
+                            color: Theme.c.bad;
+                            font-size: Theme.t-small;
+                            accessible-live-region: polite;
+                        }
+                        if Ui.dialog.error != "": Banner {
+                            layer: 1;
+                            tone: Ui.dialog.undecided ? 1 : 2;
+                            content: Ui.dialog.error;
+                        }
+                    }
+                }
+                foot := HorizontalLayout {
+                    vertical-stretch: 0;
+                    padding: 20px;
+                    padding-top: 12px;
+                    alignment: end;
+                    spacing: 8px;
+                    cancel := ActionButton {
+                        visible: !info;
+                        width: info ? 0px : self.min-width;
+                        layer: info ? 9 : 1;
+                        content: Ui.dialog.pending ? @tr("Hide") : @tr("Cancel");
+                        clicked => { close(); }
+                    }
+                    if create: ActionButton {
+                        layer: 1;
+                        content: Ui.dialog.pending ? @tr("Creating…") : @tr("Create network");
+                        variant: 0;
+                        is-enabled: can-create;
+                        pending: Ui.dialog.pending;
+                        clicked => { send(); }
+                    }
+                    if join: ActionButton {
+                        layer: 1;
+                        content: Ui.dialog.pending ? @tr("Joining…") : @tr("Join network");
+                        variant: 0;
+                        is-enabled: can-join;
+                        pending: Ui.dialog.pending;
+                        clicked => { send(); }
+                    }
+                    if leave: ActionButton {
+                        layer: 1;
+                        content: Ui.dialog.delete-mode ? (Ui.dialog.pending ? @tr("Deleting…") : @tr("Delete network")) : (Ui.dialog.pending ? @tr("Leaving…") : @tr("Leave network"));
+                        variant: Ui.dialog.delete-mode ? 3 : 1;
+                        glyph: Ui.dialog.delete-mode ? Icons.warning : "";
+                        is-enabled: !Ui.dialog.delete-mode || sure;
+                        hint: self.is-enabled ? "" : @tr("Turn on the switch above first");
+                        pending: Ui.dialog.pending;
+                        clicked => { Ui.confirm-leave(sure); }
+                    }
+                    if confirm: ActionButton {
+                        layer: 1;
+                        content: Ui.dialog.confirm-label;
+                        variant: 0;
+                        clicked => {
+                            if Ui.dialog.kind == 7 { Ui.confirm-transport(); } else { Ui.confirm-power-cycle(); }
+                        }
+                    }
+                    ok := ActionButton {
+                        visible: info;
+                        width: info ? self.min-width : 0px;
+                        layer: info ? 1 : 9;
+                        content: "OK";
+                        variant: 0;
+                        clicked => { close(); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,460 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Ui } from "state.slint";
+import { ListRow } from "types.slint";
+import { IconPath, Glyph, IconButton, StateBadge, TooltipBody } from "widgets.slint";
+
+/// The menus have no size, so that a click cannot open them. The list gives them a copy of the
+/// row first: when the list is sorted again under an open menu, the menu keeps its member.
+component PeerMenu inherits ContextMenuArea {
+    in-out property <ListRow> entry;
+    in property <bool> compact-mode;
+    x: 0;
+    y: 0;
+    width: 0;
+    height: 0;
+    Menu {
+        MenuItem {
+            title: entry.name + " — " + entry.label;
+            enabled: false;
+        }
+        MenuSeparator { }
+        if entry.can-connect: MenuItem {
+            title: @tr("Connect");
+            enabled: entry.command == 0;
+            activated => { Ui.connect(entry.rid); }
+        }
+        if entry.can-disconnect: MenuItem {
+            title: @tr("Disconnect");
+            enabled: entry.command == 0;
+            activated => { Ui.disconnect(entry.rid); }
+        }
+        if entry.can-measure: MenuItem {
+            title: @tr("Measure latency");
+            enabled: entry.command == 0;
+            activated => { Ui.measure(entry.rid); }
+        }
+        if entry.can-choose-transport: Menu {
+            title: @tr("Connection type");
+            MenuItem {
+                title: @tr("Automatic");
+                checkable: true;
+                checked: entry.mode == 0;
+                activated => { Ui.choose-transport(entry.rid, 0); }
+            }
+            MenuItem {
+                title: @tr("Direct TCP");
+                checkable: true;
+                checked: entry.mode == 1;
+                activated => { Ui.choose-transport(entry.rid, 1); }
+            }
+            MenuItem {
+                title: @tr("Direct ENET (UDP)");
+                checkable: true;
+                checked: entry.mode == 2;
+                activated => { Ui.choose-transport(entry.rid, 2); }
+            }
+            MenuItem {
+                title: @tr("Relay");
+                checkable: true;
+                checked: entry.mode == 3;
+                activated => { Ui.choose-transport(entry.rid, 3); }
+            }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: @tr("Copy IP");
+            enabled: entry.vip != "—";
+            activated => { Ui.copy-text(entry.vip); }
+        }
+        MenuItem {
+            title: @tr("Copy name");
+            activated => { Ui.copy-text(entry.name); }
+        }
+        MenuSeparator { }
+        if compact-mode: MenuItem {
+            title: @tr("Show details");
+            activated => { Ui.show-in-networks(entry.rid); }
+        }
+        if !compact-mode: MenuItem {
+            title: @tr("Show in activity");
+            activated => { Ui.activity-peer-selected(entry.rid); Ui.go-to-page(1); }
+        }
+    }
+}
+
+component NetworkMenu inherits ContextMenuArea {
+    in-out property <ListRow> entry;
+    x: 0;
+    y: 0;
+    width: 0;
+    height: 0;
+    Menu {
+        MenuItem {
+            title: @tr("Copy network name");
+            activated => { Ui.copy-text(entry.network); }
+        }
+        MenuItem {
+            title: entry.expanded ? @tr("Collapse") : @tr("Expand");
+            activated => { Ui.toggle-network(entry.network); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: @tr("Leave network…") + (Ui.identity.blocked != "" ? " (" + Ui.identity.blocked + ")" : "");
+            enabled: Ui.identity.powered;
+            activated => { Ui.open-leave(entry.network); }
+        }
+    }
+}
+
+/// The mark of the row that the keyboard is on.
+component Cursor inherits Rectangle {
+    in property <bool> active;
+    border-width: active ? 2px : 0px;
+    border-color: Theme.c.accent;
+    border-radius: Theme.r-control;
+}
+
+component GroupRow inherits Rectangle {
+    in property <ListRow> entry;
+    in property <bool> compact-mode;
+    in property <bool> current;
+    callback grab();
+    /// The point is in the coordinates of the window.
+    callback menu(length, length);
+    background: touch.has-hover ? Theme.hover : transparent;
+    border-radius: Theme.r-control;
+    accessible-role: button;
+    accessible-label: entry.network + ", " + entry.count-label + ", " + (entry.expanded ? @tr("expanded") : @tr("collapsed"));
+    accessible-expandable: true;
+    accessible-expanded: entry.expanded;
+    accessible-action-default => { Ui.toggle-network(entry.network); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.grab(); Ui.toggle-network(entry.network); }
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        HorizontalLayout {
+            padding-left: compact-mode ? 6px : 10px;
+            padding-right: compact-mode ? 10px : 8px;
+            spacing: 6px;
+            IconPath {
+                y: (parent.height - self.height) / 2;
+                d: entry.expanded ? "M6 9 L12 15 L18 9" : Icons.chevron;
+                size: 14px;
+                tone-color: Theme.c.muted;
+            }
+            Rectangle {
+                min-width: 40px;
+                preferred-width: network-text.preferred-width;
+                horizontal-stretch: 1;
+                network-text := Text {
+                    x: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    text: entry.network;
+                    color: Theme.c.text;
+                    font-size: compact-mode ? Theme.t-body : Theme.t-title;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if network-text.preferred-width > self.width: Tooltip {
+                    TooltipBody { content: entry.network; }
+                }
+            }
+            Text {
+                text: compact-mode ? entry.short-count : entry.count-label;
+                color: Theme.c.muted;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                side: 24px;
+                tab-stop: false;
+                glyph: Icons.more;
+                hint: @tr("Network actions");
+                tone-color: touch.has-hover || current ? Theme.c.text : Theme.c.muted;
+                clicked => { root.menu(self.absolute-position.x, self.absolute-position.y + self.height); }
+            }
+        }
+    }
+    Cursor { active: current; }
+}
+
+component PeerRow inherits Rectangle {
+    in property <ListRow> entry;
+    in property <bool> compact-mode;
+    in property <bool> wide;
+    in property <bool> with-address: true;
+    in property <bool> current;
+    callback grab();
+    callback menu(length, length);
+    /// The row has the colour of the selection, which needs the stronger text.
+    property <bool> marked: entry.selected && !compact-mode;
+    background: marked ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    border-radius: Theme.r-control;
+    accessible-role: list-item;
+    accessible-label: entry.name + ", " + entry.vip + ", " + entry.label + (entry.latency != "" ? ", " + entry.latency : "");
+    accessible-description: entry.hint;
+    accessible-item-selectable: !compact-mode;
+    accessible-item-selected: entry.selected;
+    accessible-action-default => {
+        if compact-mode { root.menu(root.absolute-position.x + 24px, root.absolute-position.y + root.height); } else { Ui.select-peer(entry.rid); }
+    }
+    touch := TouchArea {
+        clicked => { root.grab(); if !compact-mode { Ui.select-peer(entry.rid); } }
+        double-clicked => { if entry.can-connect && entry.command == 0 { Ui.connect(entry.rid); } }
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        HorizontalLayout {
+            // Fifteen capital letters, the longest name of a Windows computer, have room in Compact.
+            padding-left: compact-mode ? 14px : 28px;
+            // Room for the scroll bar, which lies over the rows.
+            padding-right: compact-mode ? 10px : 8px;
+            spacing: compact-mode ? 6px : 12px;
+            Glyph {
+                y: (parent.height - self.height) / 2;
+                state: entry.state;
+                size: Theme.shape.flush || compact-mode ? 14px : 16px;
+            }
+            Rectangle {
+                min-width: compact-mode ? 40px : 110px;
+                preferred-width: name-text.preferred-width;
+                horizontal-stretch: 1;
+                name-text := Text {
+                    x: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    text: entry.name;
+                    color: entry.dimmed && !marked ? Theme.c.muted : Theme.c.text;
+                    font-size: Theme.t-body;
+                    font-weight: marked ? 600 : 400;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if !compact-mode && name-text.preferred-width > self.width: Tooltip {
+                    TooltipBody { content: entry.name; }
+                }
+            }
+            if compact-mode: Text {
+                text: entry.short-label;
+                color: entry.dimmed ? Theme.c.muted
+                    : touch.has-hover ? Theme.on-selection(Theme.peer-tone(entry.state)) : Theme.peer-tone(entry.state);
+                font-size: Theme.t-caption;
+                vertical-alignment: center;
+            }
+            if with-address: Text {
+                text: entry.vip;
+                width: compact-mode ? 100px : 112px;
+                color: (entry.dimmed && !marked) || compact-mode ? Theme.c.muted : Theme.c.text;
+                font-size: Theme.t-small;
+                font-family: Theme.mono-font;
+                horizontal-alignment: compact-mode ? right : left;
+                vertical-alignment: center;
+            }
+            if !compact-mode: StateBadge {
+                width: Theme.badge-column;
+                selected: marked;
+                state: entry.state;
+                label: entry.label;
+                hint: entry.hint;
+            }
+            if !compact-mode && wide: Text {
+                text: entry.latency;
+                width: 64px;
+                color: marked ? Theme.c.text : Theme.c.muted;
+                font-size: Theme.t-small;
+                font-family: Theme.mono-font;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            if !compact-mode: Rectangle {
+                width: 52px;
+                if entry.can-connect: IconButton {
+                    x: 0;
+                    side: 24px;
+                    tab-stop: false;
+                    is-enabled: entry.command == 0;
+                    glyph: Icons.link;
+                    hint: entry.command == 1 ? @tr("Connecting…") : @tr("Connect");
+                    tone-color: Theme.c.accent;
+                    clicked => { root.grab(); Ui.connect(entry.rid); }
+                }
+                IconButton {
+                    x: parent.width - self.width;
+                    side: 24px;
+                    tab-stop: false;
+                    glyph: Icons.more;
+                    hint: @tr("Member actions");
+                    tone-color: touch.has-hover || current || entry.selected ? Theme.c.text : Theme.c.muted;
+                    clicked => { root.menu(self.absolute-position.x - 176px, self.absolute-position.y + self.height); }
+                }
+            }
+        }
+    }
+    if marked && !current: Rectangle {
+        x: 0;
+        width: 2px;
+        background: Theme.c.accent;
+    }
+    // The monitoring theme marks the state at the edge, so that a column can be scanned.
+    if Theme.shape.side-map && !compact-mode && !entry.dimmed: Rectangle {
+        x: 18px;
+        y: 5px;
+        width: 3px;
+        height: parent.height - 10px;
+        background: Theme.peer-tone(entry.state);
+    }
+    Cursor { active: current; }
+    if compact-mode: Tooltip {
+        TooltipBody {
+            content: entry.name + "\n" + entry.label + (entry.latency != "" ? ", " + entry.latency : "") + (entry.hint != "" ? "\n" + entry.hint : "");
+        }
+    }
+}
+
+component NoteRow inherits Rectangle {
+    in property <ListRow> entry;
+    in property <bool> compact-mode;
+    in property <bool> current;
+    accessible-role: button;
+    accessible-enabled: entry.kind == 3;
+    accessible-label: entry.name;
+    accessible-action-default => { if entry.kind == 3 { Ui.show-offline-changed(true); } }
+    touch := TouchArea {
+        enabled: entry.kind == 3;
+        mouse-cursor: entry.kind == 3 ? pointer : default;
+        clicked => { Ui.show-offline-changed(true); }
+    }
+    Text {
+        x: compact-mode ? 28px : 52px;
+        width: parent.width - self.x - 8px;
+        text: entry.name;
+        color: entry.kind == 3 && (touch.has-hover || current) ? Theme.c.accent : Theme.c.muted;
+        font-size: Theme.t-small;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Cursor { active: current; }
+}
+
+/// The names of the columns of the list in the full window.
+export component ListHeadings inherits Rectangle {
+    in property <bool> wide;
+    in property <bool> with-address: true;
+    height: 22px;
+    HorizontalLayout {
+        padding-left: 56px;
+        padding-right: 8px;
+        spacing: 12px;
+        Text { text: @tr("Name"); min-width: 110px; horizontal-stretch: 1; color: Theme.c.muted; font-size: Theme.t-caption; vertical-alignment: center; }
+        if with-address: Text { text: @tr("Virtual IP"); width: 112px; color: Theme.c.muted; font-size: Theme.t-caption; vertical-alignment: center; }
+        Text { text: @tr("Connection"); width: Theme.badge-column; color: Theme.c.muted; font-size: Theme.t-caption; vertical-alignment: center; }
+        if wide: Text { text: @tr("Latency"); width: 64px; color: Theme.c.muted; font-size: Theme.t-caption; vertical-alignment: center; horizontal-alignment: right; }
+        Rectangle { width: 52px; }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.edge;
+    }
+}
+
+/// Networks and their members. One stop for the Tab key: the arrows move inside.
+export component PeerList inherits Rectangle {
+    in property <bool> compact-mode;
+    in property <bool> wide: true;
+    in property <bool> with-address: true;
+    property <length> row-height: compact-mode ? Theme.shape.row-compact : Theme.shape.row;
+    property <length> cursor-y: Ui.list-cursor * row-height;
+    property <int> scroll-request: Ui.list-scroll-request;
+    accessible-role: AccessibleRole.list;
+    accessible-label: @tr("Networks and members");
+    accessible-value: Ui.list-cursor-label;
+    accessible-item-count: Ui.list-rows.length;
+    forward-focus: keys;
+    property <int> focus-request: Ui.list-focus-counter;
+    changed focus-request => { keys.focus(); }
+    // The point is in the coordinates of the window.
+    function open-menu(entry: ListRow, at-x: length, at-y: length) {
+        if entry.kind == 0 {
+            network-menu.entry = entry;
+            network-menu.show({ x: at-x - root.absolute-position.x, y: at-y - root.absolute-position.y });
+        } else if entry.kind == 1 {
+            peer-menu.entry = entry;
+            peer-menu.show({ x: at-x - root.absolute-position.x, y: at-y - root.absolute-position.y });
+        }
+    }
+    function open-menu-at-cursor() {
+        if Ui.list-cursor < Ui.list-rows.length {
+            open-menu(Ui.list-rows[Ui.list-cursor], root.absolute-position.x + 24px,
+                root.absolute-position.y + (cursor-y + list.content-y + row-height).clamp(row-height, root.height));
+        }
+    }
+    peer-menu := PeerMenu { compact-mode: root.compact-mode; }
+    network-menu := NetworkMenu { }
+    changed scroll-request => {
+        if cursor-y < -list.content-y {
+            list.content-y = -cursor-y;
+        } else if cursor-y + row-height > list.visible-height - list.content-y {
+            list.content-y = list.visible-height - cursor-y - row-height;
+        }
+    }
+    keys := FocusScope {
+        enabled: Theme.layer == 0;
+        changed has-focus => { if self.has-focus { Ui.list-focused(); } }
+        key-pressed(e) => {
+            if e.text == Key.UpArrow { Ui.list-move(-1); return accept; }
+            if e.text == Key.DownArrow { Ui.list-move(1); return accept; }
+            if e.text == Key.PageUp { Ui.list-move(-10); return accept; }
+            if e.text == Key.PageDown { Ui.list-move(10); return accept; }
+            if e.text == Key.Home { Ui.list-move(-100000); return accept; }
+            if e.text == Key.End { Ui.list-move(100000); return accept; }
+            if e.text == Key.RightArrow { Ui.list-open(1); return accept; }
+            if e.text == Key.LeftArrow { Ui.list-open(-1); return accept; }
+            if e.text == "\n" || e.text == " " {
+                if compact-mode && Ui.list-cursor-is-peer { open-menu-at-cursor(); } else { Ui.list-open(0); }
+                return accept;
+            }
+            if e.text == Key.Menu || (e.text == Key.F10 && e.modifiers.shift) { open-menu-at-cursor(); return accept; }
+            if e.modifiers.control && (e.text == "c" || e.text == "C") { Ui.list-copy(); return accept; }
+            return reject;
+        }
+        list := ListView {
+            for entry[i] in Ui.list-rows: Rectangle {
+                property <bool> current: keys.has-focus && i == Ui.list-cursor;
+                height: root.row-height;
+                if entry.kind == 0: GroupRow {
+                    entry: entry;
+                    compact-mode: compact-mode;
+                    current: current;
+                    grab => { keys.focus(); Ui.list-point(i); }
+                    menu(x, y) => { keys.focus(); Ui.list-point(i); open-menu(entry, x, y); }
+                }
+                if entry.kind == 1: PeerRow {
+                    entry: entry;
+                    compact-mode: compact-mode;
+                    wide: root.wide;
+                    with-address: root.with-address;
+                    current: current;
+                    grab => { keys.focus(); Ui.list-point(i); }
+                    menu(x, y) => { keys.focus(); Ui.list-point(i); open-menu(entry, x, y); }
+                }
+                if entry.kind >= 2: NoteRow {
+                    entry: entry;
+                    compact-mode: compact-mode;
+                    current: current;
+                }
+            }
+        }
+    }
+    public function take-focus() { keys.focus(); }
+}
