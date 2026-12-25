@@ -8,6 +8,9 @@ updates:
     groups:
       compatible:
         update-types: ["minor", "patch"]
+      # One pull request for all directories. The root manifest and the three lockfiles must change together.
+      breaking:
+        update-types: ["major"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

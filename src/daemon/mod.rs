@@ -1250,9 +1250,8 @@ impl DaemonContext {
 
     /// Waits in short steps, so that a session attached by a join is supervised at once.
     async fn wait_backoff(&self, backoff: Duration) -> bool {
-        use rand::Rng;
         // Clients that lost the service together do not come back together.
-        let backoff = backoff + backoff.mul_f64(rand::thread_rng().gen_range(0.0..0.5));
+        let backoff = backoff + backoff.mul_f64(rand::random_range(0.0..0.5));
         let start = Instant::now();
         while start.elapsed() < backoff {
             tokio::time::sleep(CONTROL_STEP.min(backoff)).await;
