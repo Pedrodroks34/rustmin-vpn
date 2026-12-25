@@ -14,7 +14,6 @@ use crate::orchestration::policy::{
 };
 use crate::protocol::control::NewConnection;
 use crate::Result;
-use rand::Rng;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -453,7 +452,7 @@ fn retry_delay(failures: u32) -> Duration {
 }
 
 fn with_random_part(base: Duration) -> Duration {
-    base + base.mul_f64(rand::thread_rng().gen_range(0.0..0.5))
+    base + base.mul_f64(rand::random_range(0.0..0.5))
 }
 
 struct Candidate {

@@ -9,7 +9,6 @@ use crate::protocol::tlv::TlvEncoder;
 use crate::session::secure_session;
 use crate::session::secure_session::{PublicKey, SessionRandomDraw};
 use crate::Result;
-use rand::RngCore;
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{Read, Write};
@@ -1248,8 +1247,7 @@ fn hex_encode(bytes: &[u8]) -> String {
 }
 
 fn random_selector() -> u64 {
-    let mut rng = rand::thread_rng();
-    (rng.next_u64() % MAX_SELECTOR) + 1
+    (rand::random::<u64>() % MAX_SELECTOR) + 1
 }
 
 impl From<std::net::AddrParseError> for ControlFlowError {
