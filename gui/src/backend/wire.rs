@@ -29,6 +29,7 @@ pub const CMD_PEER_DETAIL: u16 = 0x0408;
 pub const CMD_CONNECT_PEER_VIA_BROKER: u16 = 0x0409;
 pub const CMD_PRESENCE_SNAPSHOT: u16 = 0x0410;
 pub const CMD_SET_PEER_TRANSPORT: u16 = 0x0411;
+pub const CMD_RENAME_DEVICE: u16 = 0x0412;
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IpcCommand {
@@ -82,6 +83,9 @@ pub enum IpcCommand {
         rid: u64,
         mode: TransportMode,
     },
+    RenameDevice {
+        name: String,
+    },
     #[serde(rename = "ConectarParViaBroker")]
     ConnectPeerViaBroker {
         rid: u64,
@@ -120,6 +124,7 @@ impl IpcCommand {
             Self::ConnectPeerViaBroker { .. } => CMD_CONNECT_PEER_VIA_BROKER,
             Self::ClosePeerLink { .. } => CMD_CLOSE_PEER_LINK,
             Self::SetPeerTransport { .. } => CMD_SET_PEER_TRANSPORT,
+            Self::RenameDevice { .. } => CMD_RENAME_DEVICE,
             Self::DataPlaneStatus => CMD_DATA_PLANE_STATUS,
         }
     }
@@ -145,6 +150,7 @@ impl IpcCommand {
             Self::ConnectPeerViaBroker { .. } => "ConectarParViaBroker",
             Self::ClosePeerLink { .. } => "DesconectarPar",
             Self::SetPeerTransport { .. } => "SetPeerTransport",
+            Self::RenameDevice { .. } => "RenameDevice",
             Self::DataPlaneStatus => "EstadoPlano",
         }
     }

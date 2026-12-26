@@ -539,3 +539,21 @@ msgstr "Ligue a chave acima primeiro"
 
 msgid "There are no members to show yet"
 msgstr "Ainda não há membros para mostrar"
+
+msgid "Device name"
+msgstr "Nome do dispositivo"
+
+msgid "Changing…"
+msgstr "Trocando…"
+
+msgid "Change name"
+msgstr "Trocar nome"
+
+msgid "Name not known yet"
+msgstr "Nome ainda não conhecido"
+
+msgid "The members of your networks see this name."
+msgstr "Os membros das suas redes veem este nome."
+
+msgid "Turn the VPN on first"
+msgstr "Ligue a VPN primeiro"

@@ -387,6 +387,83 @@ fn a_password_goes_away_with_the_window_and_does_not_come_back() {
 }
 
 #[test]
+fn the_name_of_this_device_is_changed_from_the_settings() {
+    let bench = Bench::new();
+    let named = |name: &str| {
+        let mut snap = online(&["home"], Vec::new());
+        snap.own_name = Some(name.to_string());
+        snap
+    };
+    let asked = |name: &str| IpcCommand::RenameDevice { name: name.into() };
+    let mut off = turned_off();
+    off.own_name = Some("old".to_string());
+    bench.see(&off);
+    bench.ui().invoke_go_to_page(page::SETTINGS);
+    bench.settle();
+    let button = || bench.button("Change name");
+    assert_eq!(button().accessible_enabled(), Some(false), "the VPN is off");
+
+    // The field starts with the current name, selected, so typing replaces it.
+    bench.see(&named("old"));
+    bench.click(&button());
+    assert_eq!(bench.dialog().kind, dialog_kind::RENAME);
+    assert_eq!(bench.dialog().name, "old");
+    for letter in ["n", "e", "w", " ", "\n"] {
+        bench.key(letter);
+    }
+    assert!(bench.dialog().pending);
+    bench.key("\n");
+    assert_eq!(bench.commands(), [asked("new")], "sent once");
+
+    // A server that is silent may have the name already. The same request can go again.
+    let silent =
+        "The server did not confirm the new name: timeout while waiting for the confirmation";
+    bench.answer(Err(refused(503, silent)));
+    assert!(bench.dialog().undecided && !bench.dialog().pending);
+    bench.key("\n");
+    assert_eq!(bench.commands(), [asked("new")]);
+    bench.answer(Err(refused(
+        409,
+        "the server refused the new name: Forbidden",
+    )));
+    assert!(!bench.dialog().undecided && !bench.dialog().error.is_empty());
+    // The members see the new name already, so this is not "couldn't change".
+    bench.key("\n");
+    let unsaved = "The server has the new name, but this computer did not save it: disk full";
+    bench.answer(Err(refused(500, unsaved)));
+    assert_eq!(bench.dialog().error, unsaved);
+    bench.key("\n");
+    bench.answer(Ok(()));
+    assert_eq!(bench.dialog().kind, dialog_kind::NONE);
+    assert!(bench.ui().get_toast().contains("new"));
+    bench.see(&named("new"));
+    assert_eq!(bench.ui().get_identity().name, "new");
+
+    // The longest name without spaces leaves the button inside the smallest window.
+    bench
+        .window
+        .window()
+        .set_size(slint::LogicalSize::new(760.0, 520.0));
+    let place = |name: &str| {
+        bench.see(&named(name));
+        bench.settle();
+        let found = button();
+        (found.absolute_position().x, found.size().width)
+    };
+    let (x, width) = place(&"W".repeat(64));
+    assert_eq!((x, width), place("new"));
+    assert!(x + width <= 760.0, "{x} {width}");
+
+    // Nothing is sent for a name without anything to see or for one that is too long.
+    bench.ui().invoke_open_rename();
+    for name in ["  ", "\u{200b}", "x".repeat(65).as_str()] {
+        bench.ui().invoke_confirm_rename(name.into());
+        assert!(!bench.dialog().pending && !bench.dialog().error.is_empty());
+    }
+    assert!(bench.commands().is_empty());
+}
+
+#[test]
 fn the_search_shortcut_works_from_every_page() {
     let bench = Bench::new();
     bench.see(&online(&["home"], vec![member(2, Channel::Absent)]));

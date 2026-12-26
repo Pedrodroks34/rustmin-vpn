@@ -106,8 +106,10 @@ export global Ui {
     callback open-create();
     callback open-join();
     callback open-leave(string);
+    callback open-rename();
     callback confirm-create(string, string, string);
     callback confirm-join(string, string);
+    callback confirm-rename(string);
     /// With `true` when the user ticked that the network is deleted for everyone.
     callback confirm-leave(bool);
     callback close-dialog();

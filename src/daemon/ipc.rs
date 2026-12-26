@@ -208,6 +208,7 @@ pub enum IpcCommandId {
     PresenceSnapshot = 0x0410,
     OutboundAttempts = 0x040a,
     SetPeerTransport = 0x0411,
+    RenameDevice = 0x0412,
 }
 
 impl IpcCommandId {
@@ -243,6 +244,7 @@ impl IpcCommandId {
             0x0410 => Some(Self::PresenceSnapshot),
             0x040a => Some(Self::OutboundAttempts),
             0x0411 => Some(Self::SetPeerTransport),
+            0x0412 => Some(Self::RenameDevice),
             _ => None,
         }
     }
@@ -378,6 +380,10 @@ pub enum IpcCommand {
         rid: u64,
         mode: TransportMode,
     },
+    /// The name of this device, for every member of its networks.
+    RenameDevice {
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -435,6 +441,7 @@ impl IpcCommand {
             Self::NodeAddress => IpcCommandId::NodeAddress,
             Self::PeerDetail { .. } => IpcCommandId::PeerDetail,
             Self::SetPeerTransport { .. } => IpcCommandId::SetPeerTransport,
+            Self::RenameDevice { .. } => IpcCommandId::RenameDevice,
         }
     }
 

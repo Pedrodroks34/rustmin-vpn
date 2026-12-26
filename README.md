@@ -13,9 +13,9 @@ Rustmin VPN is an independent project. It is not made, endorsed or supported by 
 
 ## Status
 
-1.0.0 is the first public version. The packages are on the [release page](https://github.com/Pedrodroks34/rustmin-vpn/releases), or you can build them from source.
+1.0.1 is the current version. The [changelog](CHANGELOG.md) says what changed. The packages are on the [release page](https://github.com/Pedrodroks34/rustmin-vpn/releases), or you can build them from source.
 
-The number 1.0.0 is not a promise of security or of long-term stability. **No independent person has audited the program.** The cryptography had a source review with AI assistance only, and no run of several hours was made with these programs.
+The version number is not a promise of security or of long-term stability. **No independent person has audited the program.** The cryptography had a source review with AI assistance only, and no run of several hours was made with these programs.
 
 It works with the official service and the official Windows client in the tests described in [Validation](docs/VALIDATION.md). Read the [known limitations](#known-limitations) before you use it.
 

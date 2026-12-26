@@ -1,6 +1,7 @@
 //! What the window says when a command did not work.
 
 use crate::backend::client::ClientError;
+use crate::backend::format::display_name;
 use crate::labels::{self, capitalized, pick};
 use crate::preferences::Language;
 use crate::service_text::{explain, Reason};
@@ -40,17 +41,7 @@ impl Failure {
     /// The command may have worked, or may still work, so nothing may claim a failure. Not only
     /// the window stops waiting: the service gives up on the server before that, and says so.
     pub fn undecided(&self, command: NetworkCommand) -> bool {
-        // The same codes also cover a request that was never sent, because the login failed. "The
-        // server ended the session" is not here: it can also come after the request was sent.
-        const NEVER_SENT: [&str; 6] = [
-            "TCP connection failed",
-            "the VPN was turned off",
-            "the server refused",
-            "the identity file",
-            "There is no control connection",
-            "the control session changed",
-        ];
-        let sent = !NEVER_SENT.iter().any(|part| self.text.contains(part));
+        let sent = self.sent();
         match (self.cause, command) {
             (Cause::Timeout, _) => true,
             (Cause::Refused(504), NetworkCommand::Create) => sent,
@@ -65,6 +56,27 @@ impl Failure {
             }
             _ => false,
         }
+    }
+
+    /// The server may have the new name of this device already.
+    fn rename_undecided(&self) -> bool {
+        self.cause == Cause::Timeout
+            || (self.sent() && self.text.contains("did not confirm the new name"))
+    }
+
+    /// False when the text says that the request did not reach the server.
+    fn sent(&self) -> bool {
+        // The same codes also cover a request that was never sent, because the login failed. "The
+        // server ended the session" is not here: it can also come after the request was sent.
+        const NEVER_SENT: [&str; 6] = [
+            "TCP connection failed",
+            "the VPN was turned off",
+            "the server refused",
+            "the identity file",
+            "There is no control connection",
+            "the control session changed",
+        ];
+        !NEVER_SENT.iter().any(|part| self.text.contains(part))
     }
 
     /// The server has the new network, but the service could not add it to its list.
@@ -218,6 +230,48 @@ pub fn network_failed(
     format!("{what} {}", capitalized(&explained.text))
 }
 
+/// What to say about a new name that was not confirmed, and if the server can have it anyway.
+pub fn rename_failed(language: Language, failure: &Failure) -> (String, bool) {
+    if failure.rename_undecided() {
+        let text = pick(
+            language,
+            "The server has not confirmed the new name. It may have it already: send the name again to be sure.",
+            "O servidor não confirmou o novo nome. Ele pode já ter mudado: envie o nome de novo para ter certeza.",
+        );
+        return (text.to_string(), true);
+    }
+    let reason = capitalized(&failure.reason(language));
+    if failure.text.starts_with("The server has the new name, but") {
+        return (reason, false);
+    }
+    let what = pick(
+        language,
+        "Couldn't change the name.",
+        "Não foi possível trocar o nome.",
+    );
+    (format!("{what} {reason}"), false)
+}
+
+/// The limits that the daemon applies to the name of this device.
+pub fn invalid_device_name(language: Language, name: &str) -> Option<String> {
+    if display_name(name).trim().is_empty() {
+        return Some(pick(language, "Enter a name.", "Digite um nome.").to_string());
+    }
+    name_limit(language, name)
+}
+
+fn name_limit(language: Language, name: &str) -> Option<String> {
+    // The service counts as Windows does, where some characters take two places.
+    (name.encode_utf16().count() > 64 || name.chars().any(char::is_control)).then(|| {
+        pick(
+            language,
+            "The name can have up to 64 characters.",
+            "O nome pode ter até 64 caracteres.",
+        )
+        .to_string()
+    })
+}
+
 /// The limits that the daemon applies, checked before the password leaves the window.
 pub fn invalid_network_request(
     language: Language,
@@ -234,16 +288,8 @@ pub fn invalid_network_request(
             .to_string(),
         );
     }
-    // The service counts as Windows does, where some characters take two places.
-    if name.encode_utf16().count() > 64 || name.chars().any(char::is_control) {
-        return Some(
-            pick(
-                language,
-                "The name can have up to 64 characters.",
-                "O nome pode ter até 64 caracteres.",
-            )
-            .to_string(),
-        );
+    if let Some(problem) = name_limit(language, name) {
+        return Some(problem);
     }
     if new_password.is_some_and(|password| password.len() < 6) {
         return Some(

@@ -39,6 +39,8 @@ component SettingRow inherits HorizontalLayout {
             color: Theme.c.text;
             font-size: Theme.t-body;
             wrap: word-wrap;
+            // A device name can be long and have no spaces.
+            min-width: 0px;
         }
         if description != "": Text {
             text: description;
@@ -214,6 +216,22 @@ export component SettingsPage inherits Rectangle {
             VerticalLayout {
                 width: min(720px, root.width - 48px);
                 spacing: Theme.shape.flush ? 16px : 18px;
+                SettingsSection {
+                    heading: @tr("This device");
+                    SettingRow {
+                        label: Ui.identity.name != "" ? Ui.identity.name : @tr("Name not known yet");
+                        description: @tr("The members of your networks see this name.");
+                        VerticalLayout {
+                            alignment: center;
+                            ActionButton {
+                                content: @tr("Change name");
+                                is-enabled: Ui.identity.online;
+                                hint: self.is-enabled ? "" : @tr("Turn the VPN on first");
+                                clicked => { Ui.open-rename(); }
+                            }
+                        }
+                    }
+                }
                 SettingsSection {
                     heading: @tr("Appearance");
                     ThemeChoice { }

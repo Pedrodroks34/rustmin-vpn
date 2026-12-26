@@ -112,6 +112,12 @@ pub enum Commands {
         data_dir: Option<PathBuf>,
     },
 
+    #[command(about = "Change the name that the members of your networks see for this device")]
+    Rename {
+        #[arg(help = "New name, up to 64 characters")]
+        name: String,
+    },
+
     #[command(about = "Leave a network")]
     Leave {
         #[arg(short, long, help = "Exact name of the network")]
@@ -268,7 +274,16 @@ pub async fn run(cli: Cli) -> crate::Result<()> {
                             "Control session: {}",
                             control_session.as_deref().unwrap_or("unavailable")
                         );
-                        if let Ok((peers, vpn)) = peer::snapshot(&mut client).await {
+                        if let Ok(IpcResponse::PresenceSnapshot {
+                            peers,
+                            vpn,
+                            own_name,
+                            ..
+                        }) = client.send_command(&IpcCommand::PresenceSnapshot).await
+                        {
+                            if let Some(name) = own_name {
+                                println!("Device name:     {}", printable(&name));
+                            }
                             println!(
                                 "VPN:             {} · {}",
                                 if vpn.enabled { "on" } else { "off" },
@@ -527,6 +542,26 @@ pub async fn run(cli: Cli) -> crate::Result<()> {
                 }
             }
             Ok(())
+        }
+
+        Commands::Rename { name } => {
+            let mut client = match IpcClient::connect(&resolve_socket_path()).await {
+                Ok(client) => client,
+                Err(e) if is_access_problem(&e) => return Err(e),
+                Err(_) => anyhow::bail!("The Rustmin VPN daemon is not running."),
+            };
+            let shown = printable(name.trim());
+            match client
+                .send_command(&IpcCommand::RenameDevice { name })
+                .await?
+            {
+                IpcResponse::Success { .. } => {
+                    println!("✓ This device is now called '{shown}'. The server confirmed it.");
+                    Ok(())
+                }
+                IpcResponse::Error { message, .. } => anyhow::bail!("{}", printable(&message)),
+                _ => anyhow::bail!("unexpected answer from the daemon"),
+            }
         }
 
         Commands::Leave { network } => {
@@ -817,6 +852,20 @@ mod tests {
             }
             _ => panic!("expected the Interface command"),
         }
+    }
+
+    #[test]
+    fn rename_takes_one_name_with_spaces_or_a_leading_dash() {
+        for (words, expected) in [
+            (vec!["rustmin", "rename", "living room"], "living room"),
+            (vec!["rustmin", "rename", "--", "-x-"], "-x-"),
+        ] {
+            let Commands::Rename { name } = Cli::parse_from(words).command else {
+                panic!("expected the Rename command");
+            };
+            assert_eq!(name, expected);
+        }
+        assert!(Cli::try_parse_from(["rustmin", "rename"]).is_err());
     }
 
     #[test]

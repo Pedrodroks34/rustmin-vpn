@@ -80,6 +80,7 @@ Desktop notifications are off by default. They need the program `notify-send`.
 
 | Group | Options |
 |---|---|
+| This device | the name that the members of your networks see. **Change name** needs the VPN on, because the official service keeps the name |
 | Appearance | seven themes. System, light or dark mode. Less transparency for the theme Glass. Less motion |
 | Language | Brazilian Portuguese or English |
 | Window | startup mode, remember window size, tray options |
@@ -96,6 +97,7 @@ The CLI controls the same daemon. Its commands, messages and errors are in Engli
 | `rustmin status` | show the state |
 | `rustmin connect` | turn the VPN on |
 | `rustmin join --network NAME` | join a network. The password is asked without showing it |
+| `rustmin rename NAME` | change the name that the members of your networks see for this device. The VPN must be on. Use quotation marks for a name with spaces |
 | `rustmin leave --network NAME` | leave a network. The VPN must be on, and the name must be exact |
 | `rustmin list` | list your networks |
 | `rustmin peer list` | list the peers with their transport |

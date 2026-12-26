@@ -49,7 +49,7 @@ The first record of a message holds the operation number. The first group was us
 | 20, 21 | client, server | login, login complete |
 | 4, 17 | client, server | heartbeat |
 | 39, 40, 42 | both | join a network: request, password proof steps, approval |
-| 52, 37 | client, server | network management request and its answer. Leave is confirmed |
+| 52, 37 | client, server | management request and its answer. Leave and the change of the device name are confirmed |
 | 38, 41 | server | list of networks and members, changes to it |
 | 11 | server | offer to connect to a peer, with a secret for that connection |
 | 2, 6 | client, server | TCP addresses to try |
@@ -64,6 +64,13 @@ The first record of a message holds the operation number. The first group was us
 | 8, 12 | server | device registered, use another server | the registration used in official tests was made by an earlier version of this client |
 | 44 | server | request refused | implemented and tested locally |
 | 43, 45 | client, server | search for public networks | not offered by this client |
+
+### Name of a device (O, B)
+
+- The service keeps the name of each device. A login carries a name too, but the service ignores it when it is different: two logins with another name changed nothing for another member.
+- Action 10 of operation 52 changes the name. The request holds the action, the request number, the context number and the name, and no network. The answer repeats the action and both numbers.
+- The official program accepts 1 to 64 UTF-16 units (B). This client has the same limit.
+- The other members get operation 41 with a record `0x132D` that holds the device number and the new name. A later login shows the new name too.
 
 ### Peer connection (O)
 

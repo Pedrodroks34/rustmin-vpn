@@ -206,6 +206,12 @@ These results are from the installed 0.1.0-35 with the official service and the 
 
 No run of several hours was made with these programs. A run of five hours was planned and not made.
 
+## 1.0.1
+
+1.0.1 has the change of the device name, a better message for a session without the group, and newer versions of many libraries. It was not tested with the official Windows client. The programs below were built from its source before the version number changed.
+
+**Name of the device.** One program changed the name of one test device on the official service, with another test device in the same network. Both ran this client, with a simulated network interface. The name was changed in the window and set back with `rustmin rename`. Each time the other device showed the new name within seconds, without a new login. A name with an accent and a symbol was also accepted, in a test program. Before that, two logins with another name did not change the name for the other device. The official Windows client was not used in this check.
+
 ## Limits
 
 - Only x86_64 was used. On systems other than Arch Linux (CachyOS) the program ran in virtual machines, for some minutes each.

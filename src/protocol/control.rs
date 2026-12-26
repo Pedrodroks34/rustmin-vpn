@@ -45,6 +45,7 @@ pub const TAG_PEER_ENTRY: TlvTag = TlvTag(0x00001317);
 pub const TAG_MEMBER_REMOVED: TlvTag = TlvTag(0x0000131D);
 pub const TAG_NETWORK_DELETED: TlvTag = TlvTag(0x0000132E);
 pub const TAG_PRESENCE_CHANGE: TlvTag = TlvTag(0x00001366);
+pub const TAG_MEMBER_RENAMED: TlvTag = TlvTag(0x0000132D);
 pub const TAG_RESULT: TlvTag = TlvTag(0x00001334);
 pub const TAG_QUERY: TlvTag = TlvTag(0x00001332);
 pub const TAG_CURSOR: TlvTag = TlvTag(0x0200030F);
@@ -327,6 +328,7 @@ pub enum NetworkActionCode {
     Delete = 7,
     PromoteAdmin = 8,
     DemoteAdmin = 9,
+    RenameDevice = 10,
     Unknown(u32),
 }
 
@@ -340,6 +342,7 @@ impl From<u32> for NetworkActionCode {
             7 => Self::Delete,
             8 => Self::PromoteAdmin,
             9 => Self::DemoteAdmin,
+            10 => Self::RenameDevice,
             other => Self::Unknown(other),
         }
     }
@@ -355,6 +358,7 @@ impl From<NetworkActionCode> for u32 {
             NetworkActionCode::Delete => 7,
             NetworkActionCode::PromoteAdmin => 8,
             NetworkActionCode::DemoteAdmin => 9,
+            NetworkActionCode::RenameDevice => 10,
             NetworkActionCode::Unknown(v) => v,
         }
     }
@@ -629,6 +633,9 @@ impl NetworkResponse {
         if let Some(error_code) = self.error_code {
             return Some(NetworkResponseOutcome::Refused(error_code));
         }
+        if request.action == NetworkActionCode::RenameDevice {
+            return Some(NetworkResponseOutcome::Completed);
+        }
         let nid = self.nid?;
         if nid != request.nid {
             return None;
@@ -650,6 +657,8 @@ fn extract_container(msg: &TlvMessage, tag: TlvTag) -> Result<TlvMessage> {
     TlvMessage::parse(raw).map_err(|e| anyhow::anyhow!("container 0x{:08x} invalid: {}", tag.0, e))
 }
 
+/// Leaving, deleting, removing and the roles are about the network `nid`. The name of this device
+/// belongs to no network: `RenameDevice` sends `name` and no `nid`.
 pub struct ManageNetworkRequest {
     pub action: NetworkActionCode,
     pub request_id: u64,
@@ -661,8 +670,9 @@ pub struct ManageNetworkRequest {
 
 impl ManageNetworkRequest {
     pub fn encode_management(&self) -> Result<Vec<u8>> {
+        let rename = self.action == NetworkActionCode::RenameDevice;
         anyhow::ensure!(
-            self.request_id != 0 && self.context != 0 && self.nid != [0; 16],
+            self.request_id != 0 && self.context != 0 && (rename || self.nid != [0; 16]),
             "invalid identity or correlation of the management request"
         );
         let mut enc = crate::protocol::tlv::TlvEncoder::new();
@@ -671,7 +681,11 @@ impl ManageNetworkRequest {
         enc.int32(TAG_NETWORK_ACTION, self.action.into())?;
         enc.int64(TAG_REQUEST_ID, self.request_id)?;
         enc.int32(TAG_CONTEXT, self.context)?;
-        enc.guid(TAG_NID, &self.nid)?;
+        if rename {
+            enc.text(TAG_NODE_NAME, &self.name)?;
+        } else {
+            enc.guid(TAG_NID, &self.nid)?;
+        }
         if let Some(rid) = self.rid {
             enc.int64(TAG_RID, rid)?;
         }
@@ -1091,6 +1105,7 @@ pub enum NetworkChange {
     MemberRemoved(MemberRemoved),
     NetworkDeleted([u8; 16]),
     Presence { rid: u64, presence: u32 },
+    MemberRenamed { rid: u64, name: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1190,6 +1205,8 @@ impl NetworksChanges {
                 )
             } else if tag == TAG_PRESENCE_CHANGE.0 {
                 Some(raw_records(&bytes).and_then(|fields| parse_presence_raw(&fields)))
+            } else if tag == TAG_MEMBER_RENAMED.0 {
+                Some(raw_records(&bytes).and_then(|fields| parse_member_renamed_raw(&fields)))
             } else {
                 None
             };
@@ -1234,6 +1251,18 @@ fn parse_presence_raw(fields: &[(u32, Vec<u8>)]) -> Result<NetworkChange> {
     )
     .ok_or_else(|| anyhow::anyhow!("invalid presence"))?;
     Ok(NetworkChange::Presence { rid, presence })
+}
+
+fn parse_member_renamed_raw(fields: &[(u32, Vec<u8>)]) -> Result<NetworkChange> {
+    let rid = raw_find(fields, TAG_RID.0)
+        .and_then(raw_u64_val)
+        .ok_or_else(|| anyhow::anyhow!("new name without a valid rid 0x020001E1"))?;
+    let name = raw_find(fields, TAG_NODE_NAME.0)
+        .ok_or_else(|| anyhow::anyhow!("new name without name 0x03000304"))?;
+    Ok(NetworkChange::MemberRenamed {
+        rid,
+        name: display_name_from_wire(name),
+    })
 }
 
 fn parse_member_upsert_raw(fields: &[(u32, Vec<u8>)]) -> Result<MemberUpsert> {
@@ -3913,6 +3942,83 @@ mod leave_confirmation_tests {
             panic!("op 41 not recognized");
         };
         assert!(nc.has_network("new"), "{:?}", nc.changes);
+    }
+
+    #[test]
+    fn rename_sends_only_the_name_and_confirms_only_correlated_response() {
+        let request = ManageNetworkRequest {
+            action: NetworkActionCode::RenameDevice,
+            request_id: 17,
+            context: 42,
+            nid: [0; 16],
+            name: "né ✓".to_string(),
+            rid: None,
+        };
+        let encoded = request.encode_management().unwrap();
+        let message = TlvMessage::parse(&encoded).unwrap();
+        assert_eq!(message.get_u32(CLIENT_DIRECTION), Some(52));
+        let management = extract_container(&message, TAG_MANAGE_CONTAINER).unwrap();
+        assert_eq!(management.get_u32(TAG_NETWORK_ACTION), Some(10));
+        assert_eq!(management.get_u64(TAG_REQUEST_ID), Some(17));
+        assert_eq!(management.get_u32(TAG_CONTEXT), Some(42));
+        assert!(management.get_buffer(TAG_NID).is_none());
+        assert_eq!(
+            management.get_buffer(TAG_NODE_NAME),
+            Some([0, b'n', 0, 0xe9, 0, b' ', 0x27, 0x13, 0, 1].as_slice())
+        );
+
+        let mut response = NetworkResponse {
+            action: NetworkActionCode::from(10),
+            id: 17,
+            context: Some(42),
+            ..NetworkResponse::empty()
+        };
+        assert_eq!(
+            response.check_management(&request),
+            Some(NetworkResponseOutcome::Completed)
+        );
+        response.context = Some(43);
+        assert_eq!(response.check_management(&request), None);
+        response.context = Some(42);
+        response.id = 18;
+        assert_eq!(response.check_management(&request), None);
+        response.id = 17;
+        response.action = NetworkActionCode::Leave;
+        assert_eq!(response.check_management(&request), None);
+        response.action = NetworkActionCode::RenameDevice;
+        response.error_code = Some(ErrorCode::from(5));
+        assert_eq!(
+            response.check_management(&request),
+            Some(NetworkResponseOutcome::Refused(ErrorCode::from(5)))
+        );
+    }
+
+    #[test]
+    fn a_new_name_of_a_member_is_read_and_an_unreadable_one_is_skipped() {
+        let mut enc = crate::protocol::tlv::TlvEncoder::new();
+        enc.message(SERVER_DIRECTION, 41).unwrap();
+        enc.open(TAG_CHANGES).unwrap();
+        enc.open(TAG_MEMBER_RENAMED).unwrap();
+        enc.text(TAG_NODE_NAME, "no rid").unwrap();
+        enc.close().unwrap();
+        enc.open(TAG_MEMBER_RENAMED).unwrap();
+        enc.int64(TAG_RID, 5).unwrap();
+        enc.text(TAG_NODE_NAME, "new name").unwrap();
+        enc.close().unwrap();
+        enc.close().unwrap();
+        let ServerMessage::NetworksChanges(read) =
+            ServerMessage::from_bytes(&enc.into_inner()).unwrap()
+        else {
+            panic!("op 41 not recognized");
+        };
+        assert_eq!(
+            read.changes,
+            [NetworkChange::MemberRenamed {
+                rid: 5,
+                name: "new name".to_string()
+            }]
+        );
+        assert_eq!(read.dropped, 1);
     }
 
     #[test]

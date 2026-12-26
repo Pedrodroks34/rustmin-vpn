@@ -2,11 +2,20 @@
 
 This file lists the changes that matter to users.
 
-## Unreleased
+## 1.0.1
+
+### Added
+
+- The name of this device can be changed, in the GUI (**Settings**, **This device**, **Change name**) and with `rustmin rename NAME`. The official service keeps the name and tells the other members at once. `rustmin status` shows the current name.
 
 ### Fixed
 
+- A new name of another member appears at once. Before, it appeared only after the next login.
 - The GUI and `rustmin` reported "your user has no access to the VPN service" and asked again for `sudo usermod -aG rustmin-vpn "$USER"` even when the user was already in the group. A session keeps the groups it had when it started, so a user who was added while logged in has no access until the next login. Both now read the account database and tell a member to log out and in again instead.
+
+### Changed
+
+- Newer versions of the libraries for random numbers, sockets, checksums, errors and settings, and of others. This version was not tested with the official Windows client. The tests with it were made before 1.0.0.
 
 ## 1.0.0
 

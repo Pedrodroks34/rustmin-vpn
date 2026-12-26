@@ -274,6 +274,16 @@ struct BrokerState {
     creation_ids: Vec<(u64, u32)>,
     last_admin: bool,
     mute: bool,
+    rename: RenameMode,
+    renames: Vec<String>,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum RenameMode {
+    #[default]
+    Accept,
+    Refuse,
+    Silence,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -514,6 +524,9 @@ fn serve(
             Some(52) if management_action(&msg) == Some(1) => {
                 create_on_broker(&mut s, &msg, id, &state)?
             }
+            Some(52) if management_action(&msg) == Some(10) => {
+                rename_on_broker(&mut s, &msg, &state)?
+            }
             Some(52) => leave_on_broker(&mut s, &msg, id, &state)?,
             _ => {}
         }
@@ -685,6 +698,45 @@ fn create_on_broker(
             response.int32(TAG_ROLE, 2)?;
             response.close()?;
         }
+    }
+    response.close()?;
+    s.send(&response.into_inner())?;
+    Ok(())
+}
+
+/// The answer has the form of the official one: no network and no name.
+fn rename_on_broker(
+    s: &mut SecureSession<TcpStream, TcpStream>,
+    msg: &[u8],
+    state: &RaceState,
+) -> anyhow::Result<()> {
+    let request = TlvMessage::parse(msg)?;
+    let management = TlvMessage::parse(
+        request
+            .get_buffer(TAG_MANAGE_CONTAINER)
+            .ok_or_else(|| anyhow::anyhow!("rename without a container"))?,
+    )?;
+    anyhow::ensure!(management.get_buffer(TAG_NID).is_none(), "NID in a rename");
+    let name = text_of(&management, TAG_NODE_NAME).unwrap_or_default();
+    let mode = {
+        let mut e = state.lock().unwrap();
+        e.renames.push(name);
+        e.rename
+    };
+    if mode == RenameMode::Silence {
+        return Ok(());
+    }
+    let mut response = TlvEncoder::new();
+    response.message(SERVER_DIRECTION, 37)?;
+    response.open(TAG_NETWORK_RESPONSE_CONTAINER)?;
+    response.int32(TAG_NETWORK_ACTION, 10)?;
+    response.int64(
+        TAG_REQUEST_ID,
+        management.get_u64(TAG_REQUEST_ID).unwrap_or(0),
+    )?;
+    response.int32(TAG_CONTEXT, management.get_u32(TAG_CONTEXT).unwrap_or(0))?;
+    if mode == RenameMode::Refuse {
+        response.int32(TAG_ERROR_CODE, 5)?;
     }
     response.close()?;
     s.send(&response.into_inner())?;

@@ -26,14 +26,15 @@ component ShortcutLine inherits HorizontalLayout {
 }
 
 /// 1 create, 2 join, 3 leave or delete, 4 and more are messages, 7 changes the connection type,
-/// 8 signs in again on this computer.
+/// 8 signs in again on this computer, 9 changes the name of this device.
 export component DialogLayer inherits Rectangle {
     background: Theme.scrim;
     property <bool> create: Ui.dialog.kind == 1;
     property <bool> join: Ui.dialog.kind == 2;
     property <bool> leave: Ui.dialog.kind == 3;
     property <bool> confirm: Ui.dialog.kind == 7 || Ui.dialog.kind == 8;
-    property <bool> info: Ui.dialog.kind >= 4 && !confirm;
+    property <bool> rename: Ui.dialog.kind == 9;
+    property <bool> info: Ui.dialog.kind >= 4 && !confirm && !rename;
     property <bool> can-create: name.content != "" && password.content != "" && password.content == confirmation.content;
     property <bool> can-join: name.content != "" && password.content != "";
     /// The user ticked that the network goes away for everyone. The question can appear in the
@@ -53,7 +54,9 @@ export component DialogLayer inherits Rectangle {
         if kind != 0 {
             // The fields take the keyboard only while their layer is in front.
             Theme.layer = 1;
+            if rename { name.content = Ui.dialog.name; }
             take-focus();
+            if rename { name.select-all(); }
         }
     }
     // A finished command makes the fields and the buttons usable again, but not focused.
@@ -70,6 +73,8 @@ export component DialogLayer inherits Rectangle {
             Ui.confirm-create(name.content, password.content, confirmation.content);
         } else if join && can-join {
             Ui.confirm-join(name.content, password.content);
+        } else if rename && name.content != "" {
+            Ui.confirm-rename(name.content);
         }
     }
     public function clear-passwords() {
@@ -83,7 +88,9 @@ export component DialogLayer inherits Rectangle {
         sure = false;
     }
     public function take-focus() {
-        if create || join {
+        if rename {
+            name.take-focus();
+        } else if create || join {
             if name.content == "" { name.take-focus(); } else { password.take-focus(); }
         } else if leave || confirm {
             cancel.take-focus();
@@ -188,17 +195,19 @@ export component DialogLayer inherits Rectangle {
                             value-changed(v) => { sure = v; }
                         }
                         VerticalLayout {
-                            visible: create || join;
-                            height: create || join ? self.preferred-height : 0px;
+                            visible: create || join || rename;
+                            height: self.visible ? self.preferred-height : 0px;
                             spacing: create || join ? 14px : 0px;
                             name := TextField {
                                 layer: 1;
-                                label: @tr("Network name");
+                                label: rename ? @tr("Device name") : @tr("Network name");
                                 is-enabled: !Ui.dialog.pending;
-                                submitted => { password.take-focus(); }
+                                submitted => { if rename { send(); } else { password.take-focus(); } }
                             }
                             password := TextField {
                                 layer: 1;
+                                visible: create || join;
+                                height: self.visible ? self.preferred-height : 0px;
                                 label: @tr("Password");
                                 password: true;
                                 is-enabled: !Ui.dialog.pending;
@@ -253,6 +262,14 @@ export component DialogLayer inherits Rectangle {
                         content: Ui.dialog.pending ? @tr("Joining…") : @tr("Join network");
                         variant: 0;
                         is-enabled: can-join;
+                        pending: Ui.dialog.pending;
+                        clicked => { send(); }
+                    }
+                    if rename: ActionButton {
+                        layer: 1;
+                        content: Ui.dialog.pending ? @tr("Changing…") : @tr("Change name");
+                        variant: 0;
+                        is-enabled: name.content != "";
                         pending: Ui.dialog.pending;
                         clicked => { send(); }
                     }

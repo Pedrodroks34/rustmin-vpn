@@ -97,7 +97,7 @@ sudo ./install.sh
 
 ## First start
 
-Every device registers with the same name, `radmin-device`. If you want your own name, set it first: see [Configuration](#configuration).
+Every device registers with the same name, `radmin-device`. You can change the name later, in the settings of the window or with `rustmin rename NAME`. To register with your own name from the start, see [Configuration](#configuration).
 
 1. Add your user to the group that may control the VPN, then log out and in again:
 
@@ -172,7 +172,7 @@ The other fields are read, but the service does not use them today. Do not put a
 Environment=RUST_LOG=debug
 ```
 
-If you want your own device name, set `identity.device_id` before you turn the VPN on for the first time.
+`identity.device_id` is the name for the registration, the first time you turn the VPN on. Later it changes nothing. Use `rustmin rename NAME` then.
 
 ## Desktops
 

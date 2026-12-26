@@ -15,6 +15,7 @@ IPC command too large	comando IPC grande demais
 IPC handshake too short: expected 25 bytes, received {}	handshake IPC curto demais: esperado 25 bytes, recebido {}
 Invalid NID	NID inválido
 Invalid command: {}	Comando inválido: {}
+Invalid device name: use 1 to 64 characters, without control characters	Nome de dispositivo inválido: use de 1 a 64 caracteres, sem caracteres de controle
 Invalid network name: use up to 64 characters, without control characters	Nome da rede inválido: use até 64 caracteres, sem caracteres de controle
 Joined network '{}'	Entrou na rede '{}' com sucesso
 MOCK active: no real data of the service was read	MOCK ativo: nenhum dado real do serviço foi lido
@@ -44,6 +45,7 @@ SIOCSIFNETMASK failed: {}	SIOCSIFNETMASK falhou: {}
 TCP connection failed: {}	conexão TCP falhou: {}
 The NID of the network is not available in the current state of the server	NID da rede indisponível no estado atual do servidor
 The VPN is off	Desconectado com sucesso
+The VPN is off: turn it on before you change the name	A VPN está desligada: ligue antes de trocar o nome
 The VPN is off: turn it on before you join or create a network	A VPN está desligada: ligue antes de entrar ou criar uma rede
 The connection could not be started: an attempt to connect to rid {} is already running	Falha ao iniciar a conexão: já há uma tentativa de conexão em curso para o rid {}
 The connection could not be started: {}	Falha ao iniciar a conexão: {}
@@ -56,6 +58,8 @@ The member could not be made a normal member	Falha ao rebaixar membro
 The member could not be made an administrator	Falha ao promover membro
 The member could not be removed	Falha ao remover membro
 The name of the network must not be empty	Nome da rede não pode ser vazio
+The name of this device was changed	O nome deste dispositivo foi trocado
+The name was not changed: {}	O nome não foi trocado: {}
 The network could not be deleted: {}	Falha ao excluir rede: {}
 The network could not be joined: error {}	Falha ao entrar na rede: erro {}
 The network could not be joined: {}	Falha ao entrar na rede: {}
@@ -67,7 +71,9 @@ The process answering on this socket is not the VPN service. Nothing was sent to
 The server confirmed that this device left	Saída confirmada pelo servidor
 The server created the network, but the control session changed before it was registered here; it appears again when you join it	O servidor criou a rede, mas a sessão de controle mudou antes do registro local; ela volta a aparecer ao entrar de novo
 The server did not confirm that this device left: {}	O servidor não confirmou a saída: {}
+The server did not confirm the new name: {}	O servidor não confirmou o novo nome: {}
 The server did not confirm the new network in time; it may have been created anyway: {}	O servidor não confirmou a criação da rede a tempo; ela pode ter sido criada mesmo assim: {}
+The server has the new name, but this computer did not save it: {}	O servidor já tem o novo nome, mas este computador não o salvou: {}
 The server refused to create the network: {}	O servidor recusou a criação da rede: {}
 There is no control connection	Conexão de controle não estabelecida
 UDP candidates from the server given to the UDP path	candidatos UDP do servidor entregues ao caminho UDP
@@ -327,6 +333,7 @@ the server redirected to {}	servidor redirecionou para {}
 the server refused the SH proof: wrong password	servidor recusou a prova SH: senha incorreta
 the server refused the connection (op 44)	o servidor recusou a conexão (op 44)
 the server refused the connection to the peer (op 44)	o servidor recusou a conexão com o par (op 44)
+the server refused the new name: {}	o servidor recusou o novo nome: {}
 the server refused the registration	registro recusado pelo servidor
 the server refused to let this device in: status {}	entrada recusada pelo servidor: status {}
 the server refused: this identity is the last administrator of the network; it only disappears from the list when you delete the network	o servidor recusou a saída: esta identidade é o último administrador da rede; só excluindo a rede ela deixa a lista
@@ -374,6 +381,7 @@ truncated data	dados truncados
 truncated record	registro truncado
 try_clone of the socket: {}	try_clone do socket: {}
 unexpected SH index from the server: {}	índice SH inesperado do servidor: {}
+unexpected answer from the server	resposta inesperada do servidor
 unexpected answer to the state request	resposta inesperada ao consultar o estado
 unexpected control message in state {}: op={}	mensagem de controle inesperada no estado {}: op={}
 unexpected message from the server: op={}	mensagem inesperada do servidor: op={}

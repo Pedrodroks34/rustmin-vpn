@@ -202,7 +202,8 @@ pub fn command_deadline(cmd: &IpcCommand) -> Duration {
         | IpcCommand::CreateNetwork { .. }
         | IpcCommand::LeaveNetwork { .. }
         | IpcCommand::LeaveNetworkByNid { .. }
-        | IpcCommand::DeleteNetworkByNid { .. } => NETWORK_COMMAND_TIMEOUT,
+        | IpcCommand::DeleteNetworkByNid { .. }
+        | IpcCommand::RenameDevice { .. } => NETWORK_COMMAND_TIMEOUT,
         IpcCommand::ConnectPeerViaBroker { .. } => CONNECT_COMMAND_TIMEOUT,
         IpcCommand::SwitchPower { enable: true } => POWER_ON_TIMEOUT,
         IpcCommand::SwitchPower { enable: false }

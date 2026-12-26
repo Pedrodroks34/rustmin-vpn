@@ -1,6 +1,13 @@
 Rustmin VPN is an unofficial, native Linux client that is compatible with Radmin VPN. It has a service, a command line and a window. It is not made, endorsed or supported by Famatech.
 
-This is the first public version.
+## New in @VERSION@
+
+- You can change the name of this device: in the window, open **Settings**, **This device**, **Change name**, or use `rustmin rename NAME`. The other members see it at once. The VPN must be on.
+- A new name of another member appears at once, not only after the next login.
+- The window and `rustmin` no longer tell a user who is already in the group `rustmin-vpn` to join it again. They say that a new login is needed.
+- Newer versions of the libraries.
+
+An installed version keeps its device, networks and settings in the update.
 
 ## Read this first
 
@@ -63,7 +70,7 @@ Your device identity and your settings stay. [Installation](https://github.com/P
 - Direct connections over TCP and over UDP with ENET, and connections through the official relay.
 - Tray icon, themes, Portuguese and English.
 
-[Validation](https://github.com/Pedrodroks34/rustmin-vpn/blob/@TAG@/docs/VALIDATION.md) says what was tested with the official service and the official Windows client, with which package, and what was not. The tests with the official client were made with 0.1.0-35, which has the same program source except for the version number.
+[Validation](https://github.com/Pedrodroks34/rustmin-vpn/blob/@TAG@/docs/VALIDATION.md) says what was tested with the official service and the official Windows client, with which package, and what was not. The tests with the official Windows client were made with 0.1.0-35. @VERSION@ was **not** tested with it: it has newer libraries and the changes above. Login, the member list and the change of the name were tested with the official service.
 
 ## Known limitations
 

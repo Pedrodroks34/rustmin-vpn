@@ -303,6 +303,8 @@ pub struct DaemonContext {
     pub orchestrator: Arc<crate::orchestration::TransportOrchestrator>,
     pub own_rid: Mutex<u64>,
     pub own_name: Mutex<Option<String>>,
+    /// One change of the name at a time: the last answer of the server and the file agree.
+    renaming: Mutex<()>,
     pub broker_rtt_us_atomic: AtomicU64,
     pub tap_reader: Mutex<Option<tokio::task::JoinHandle<()>>>,
     pub reaper: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -357,6 +359,18 @@ impl DaemonContext {
             .find(|(_, current)| **current == nid)
             .map(|(name, _)| name.clone())
             .unwrap_or_default();
+        self.request_management(action, nid, name, rid, generation)
+            .await
+    }
+
+    async fn request_management(
+        &self,
+        action: NetworkActionCode,
+        nid: [u8; 16],
+        name: String,
+        rid: Option<u64>,
+        generation: Option<u64>,
+    ) -> Result<crate::protocol::control::NetworkResponseOutcome> {
         let request_id = self.next_request_id();
         let request = crate::protocol::control::ManageNetworkRequest {
             action,
@@ -476,6 +490,87 @@ impl DaemonContext {
             success,
             message,
             network_id: Some(nid),
+        }
+    }
+
+    /// The server keeps the name, and a login with another one does not change it. The file
+    /// follows only what the server confirmed.
+    async fn rename_device(&self, name: &str) -> IpcResponse {
+        use crate::client::{control_flow, identity::DeviceIdentity};
+        use crate::protocol::control::NetworkResponseOutcome;
+        let refusal = |code, message: String| IpcResponse::Error { code, message };
+        let name = name.trim();
+        if !DeviceIdentity::is_valid_new_name(name) {
+            return refusal(
+                400,
+                "Invalid device name: use 1 to 64 characters, without control characters"
+                    .to_string(),
+            );
+        }
+        let _one_at_a_time = self.renaming.lock().await;
+        if !self.connected.load(Ordering::SeqCst) {
+            return refusal(
+                503,
+                "The VPN is off: turn it on before you change the name".to_string(),
+            );
+        }
+        // Read first: a file that cannot be used must not leave the server with another name.
+        let forced = self.forced_identity.lock().await.is_some();
+        let dir = self.identity_dir();
+        let stored = if forced {
+            None
+        } else {
+            match tokio::task::block_in_place(|| control_flow::load_identity(&dir)) {
+                Ok(identity) => Some(identity),
+                Err(e) => return refusal(500, format!("The name was not changed: {e}")),
+            }
+        };
+        let outcome = self
+            .request_management(
+                NetworkActionCode::RenameDevice,
+                [0; 16],
+                name.to_string(),
+                None,
+                None,
+            )
+            .await;
+        match outcome {
+            Ok(NetworkResponseOutcome::Completed) => {}
+            Ok(NetworkResponseOutcome::Refused(code)) => {
+                return refusal(409, format!("the server refused the new name: {code:?}"));
+            }
+            Ok(NetworkResponseOutcome::Created(_)) => {
+                return refusal(502, "unexpected answer from the server".to_string());
+            }
+            Err(e) => {
+                return refusal(503, format!("The server did not confirm the new name: {e}"));
+            }
+        }
+        info!("name of this device changed");
+        // The file goes first: the session can be busy for a while, and a login does not bring
+        // the name back.
+        let saved = match stored {
+            Some(mut identity) => {
+                identity.name = name.to_string();
+                tokio::task::block_in_place(|| control_flow::save_identity(&dir, &identity))
+            }
+            None => Ok(()),
+        };
+        *self.own_name.lock().await = Some(name.to_string());
+        if let Some(identity) = self.forced_identity.lock().await.as_mut() {
+            identity.name = name.to_string();
+        }
+        if let Some(active) = self.control_session_slot.lock().await.as_mut() {
+            active.identity.name = name.to_string();
+        }
+        if let Err(e) = saved {
+            return refusal(
+                500,
+                format!("The server has the new name, but this computer did not save it: {e}"),
+            );
+        }
+        IpcResponse::Success {
+            message: "The name of this device was changed".to_string(),
         }
     }
 
@@ -3002,6 +3097,11 @@ impl DaemonContext {
                         manager.peer_discovered(*rid);
                     }
                 }
+                NetworkChange::MemberRenamed { rid, name } => {
+                    if let Some(peer) = self.roster.lock().await.get_mut(rid) {
+                        peer.name.clone_from(name);
+                    }
+                }
                 _ => {}
             }
         }
@@ -3927,6 +4027,7 @@ impl IpcHandler for DaemonContext {
                 IpcCommand::SetPeerTransport { rid, mode } => {
                     self.set_peer_transport(rid, mode).await
                 }
+                IpcCommand::RenameDevice { name } => self.rename_device(&name).await,
                 IpcCommand::OutboundAttempts => {
                     let attempts = self
                         .orchestrator
@@ -4156,6 +4257,7 @@ impl Daemon {
             orchestrator: Arc::new(crate::orchestration::TransportOrchestrator::new()),
             own_rid: Mutex::new(0),
             own_name: Mutex::new(None),
+            renaming: Mutex::new(()),
             broker_rtt_us_atomic: AtomicU64::new(0),
             tap_reader: Mutex::new(None),
             reaper: Mutex::new(None),

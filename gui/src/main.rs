@@ -64,6 +64,7 @@ mod dialog_kind {
     pub const SHORTCUTS: i32 = 6;
     pub const TRANSPORT: i32 = 7;
     pub const POWER_CYCLE: i32 = 8;
+    pub const RENAME: i32 = 9;
 }
 
 mod page {
@@ -135,6 +136,11 @@ enum WorkerRequest {
         rid: u64,
         name: String,
         mode: Option<TransportMode>,
+    },
+    /// The new name of this device.
+    Rename {
+        name: String,
+        dialog: u64,
     },
 }
 
@@ -1074,6 +1080,9 @@ impl Controller {
                 self.peers_answered.insert(rid, answered_at);
                 self.peer_response(command, rid, &name, mode, result);
             }
+            WorkerRequest::Rename { name, dialog } => {
+                self.rename_response(&name, dialog, result);
+            }
         }
         if self.window_visible && !self.main_window.window().is_minimized() {
             // The window has just said it.
@@ -1149,6 +1158,56 @@ impl Controller {
             } else {
                 format!("{name}: {text}")
             };
+            self.show_toast(text, if undecided { 1 } else { 2 });
+        }
+    }
+
+    fn rename_device(&mut self, name: &str) {
+        if self.dialog.pending || self.dialog.kind != dialog_kind::RENAME {
+            return;
+        }
+        let name = name.trim().to_string();
+        if let Some(problem) = outcome::invalid_device_name(self.language(), &name) {
+            self.dialog_error(problem);
+            return;
+        }
+        self.set_dialog(DialogState {
+            pending: true,
+            undecided: false,
+            error: SharedString::new(),
+            ..self.dialog.clone()
+        });
+        let request = WorkerRequest::Rename {
+            name: name.clone(),
+            dialog: self.dialog_number,
+        };
+        self.send(request, IpcCommand::RenameDevice { name });
+    }
+
+    fn rename_response(&mut self, name: &str, dialog: u64, result: Result<(), Failure>) {
+        let own_dialog = self.dialog_number == dialog;
+        let language = self.language();
+        let Err(failure) = result else {
+            if own_dialog {
+                self.close_dialog();
+            }
+            let name = display_name(name);
+            let content = match language {
+                Language::PtBr => format!("Este dispositivo agora se chama {name}"),
+                Language::En => format!("This device is now called {name}"),
+            };
+            self.show_toast(content, 0);
+            self.wake.notify_one();
+            return;
+        };
+        let (text, undecided) = outcome::rename_failed(language, &failure);
+        if own_dialog {
+            self.dialog_error(text);
+            self.set_dialog(DialogState {
+                undecided,
+                ..self.dialog.clone()
+            });
+        } else {
             self.show_toast(text, if undecided { 1 } else { 2 });
         }
     }
@@ -2761,6 +2820,22 @@ fn register_callbacks(main_window: &MainWindow) {
     ui.on_confirm_join(|name, password| {
         with_controller(|c| c.enter_network(NetworkCommand::Join, &name, password.to_string()))
     });
+    ui.on_open_rename(|| {
+        with_controller(|c| {
+            let heading = c.text(
+                "Change the name of this device",
+                "Trocar o nome deste dispositivo",
+            );
+            let name = c.ui().get_identity().name;
+            c.open_dialog(DialogState {
+                kind: dialog_kind::RENAME,
+                heading: heading.into(),
+                name,
+                ..Default::default()
+            });
+        })
+    });
+    ui.on_confirm_rename(|name| with_controller(|c| c.rename_device(&name)));
     ui.on_confirm_leave(|sure| with_controller(|c| c.leave_network(sure)));
     ui.on_close_dialog(|| with_controller(Controller::close_dialog));
     register_settings(&ui);

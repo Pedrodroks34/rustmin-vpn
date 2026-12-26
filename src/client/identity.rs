@@ -26,6 +26,26 @@ pub enum DeviceIdentityError {
     InvalidHex(String),
 }
 
+/// Characters without a picture of their own. The window has the same list.
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00ad}'
+            | '\u{034f}'
+            | '\u{061c}'
+            | '\u{115f}'
+            | '\u{1160}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{3164}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{e0001}'
+    )
+}
+
 impl DeviceIdentity {
     /// What the one-line identity file can store and read back unchanged.
     pub fn is_valid_name(name: &str) -> bool {
@@ -33,6 +53,14 @@ impl DeviceIdentity {
             && name.trim() == name
             && name.encode_utf16().count() <= 255
             && !name.chars().any(char::is_control)
+    }
+
+    /// What a user can choose. The official client has the same limit of length. A name that
+    /// shows nothing is refused, because the other members would see an empty line.
+    pub fn is_valid_new_name(name: &str) -> bool {
+        Self::is_valid_name(name)
+            && name.encode_utf16().count() <= crate::protocol::control::MAX_NAME_UNITS
+            && name.chars().any(|c| !c.is_whitespace() && !is_invisible(c))
     }
 
     pub fn parse(text: &str) -> Result<Self, DeviceIdentityError> {

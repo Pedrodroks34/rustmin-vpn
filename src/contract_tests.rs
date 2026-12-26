@@ -110,6 +110,9 @@ fn command_samples() -> Vec<IpcCommand> {
             rid: 5,
             mode: TransportMode::Enet,
         },
+        IpcCommand::RenameDevice {
+            name: "new name".to_string(),
+        },
     ]
 }
 
@@ -284,6 +287,7 @@ const COMMAND_JSON: &[&str] = &[
     r#""NodeAddress""#,
     r#"{"PeerDetail":{"rid":5}}"#,
     r#"{"SetPeerTransport":{"rid":5,"mode":"enet"}}"#,
+    r#"{"RenameDevice":{"name":"new name"}}"#,
 ];
 
 const RESPONSE_JSON: &[&str] = &[
@@ -377,6 +381,7 @@ rustmin disconnect []
 rustmin config [generate:-]
 rustmin join [network:n password-stdin:- password:p]
 rustmin join-session [data-dir:- initiate:- network:n peer:- tap-fd:-]
+rustmin rename [-:-]
 rustmin leave [network:n]
 rustmin list []
 rustmin start [data-dir:- enet-only:- peer:- tap-fd:-]

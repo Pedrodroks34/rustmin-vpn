@@ -76,6 +76,13 @@ fn every_gui_command_serializes_to_the_pinned_json() {
             0x0400,
         ),
         (
+            IpcCommand::RenameDevice {
+                name: "new name".into(),
+            },
+            r#"{"RenameDevice":{"name":"new name"}}"#,
+            0x0412,
+        ),
+        (
             IpcCommand::PeerDetail { rid: 5 },
             r#"{"PeerDetail":{"rid":5}}"#,
             0x0408,
