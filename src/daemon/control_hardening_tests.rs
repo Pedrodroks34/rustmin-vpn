@@ -729,3 +729,6 @@ mod automatic_tests;
 
 #[path = "device_name_tests.rs"]
 mod device_name_tests;
+
+#[path = "chat_tests.rs"]
+pub(super) mod chat_tests;

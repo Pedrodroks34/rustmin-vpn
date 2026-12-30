@@ -291,7 +291,10 @@ impl ControlStateMachine {
                 debug!("server refusal: target={}", refusal.rid);
                 Ok(true)
             }
-            ServerMessage::Networks(_) => Ok(true),
+            ServerMessage::Networks(_)
+            | ServerMessage::Chats(_)
+            | ServerMessage::ChatEvents(_)
+            | ServerMessage::ChatReply(_) => Ok(true),
             ServerMessage::NetworksChanges(_) => Ok(true),
             ServerMessage::JoinApproved(_) => Ok(true),
             ServerMessage::NetworkResponse(resp) => {

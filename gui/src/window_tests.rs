@@ -6,7 +6,9 @@ use i_slint_backend_testing::{
     init_no_event_loop, mock_elapsed_time, AccessibleRole, ElementHandle, ElementQuery,
 };
 use rustmin_gui::backend::types::{Address, ControlSessionPhase, DaemonAvailability, Peer};
-use rustmin_gui::backend::wire::{Channel, ControlPhase, Presence};
+use rustmin_gui::backend::wire::{
+    Channel, ChatEntry, ChatEntryKind, ChatSummary, ControlPhase, Presence,
+};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use std::cell::Cell;
 
@@ -124,6 +126,7 @@ impl Bench {
                 turned_off: true,
                 stopped: !cycle.end(),
             },
+            Job::Chat(_) => panic!("a request of the chat"),
         };
         self.channel
             .tx
@@ -189,7 +192,7 @@ impl Bench {
         jobs.iter()
             .filter_map(|job| match job {
                 Job::Command(_, command) => Some(command.clone()),
-                Job::PowerCycle(_) => None,
+                Job::PowerCycle(_) | Job::Chat(_) => None,
             })
             .collect()
     }
@@ -467,7 +470,7 @@ fn the_name_of_this_device_is_changed_from_the_settings() {
 fn the_search_shortcut_works_from_every_page() {
     let bench = Bench::new();
     bench.see(&online(&["home"], vec![member(2, Channel::Absent)]));
-    for page in [page::NETWORKS, page::ACTIVITY, page::SETTINGS] {
+    for page in [page::NETWORKS, page::CHAT, page::ACTIVITY, page::SETTINGS] {
         bench.ui().invoke_go_to_page(page);
         bench.settle();
         bench.with_control("f");
@@ -514,7 +517,7 @@ fn a_dialog_keeps_the_keyboard_and_gives_it_back() {
     bench.key(Key::Tab);
     bench.key(Key::Tab);
     bench.key(" ");
-    assert_eq!(bench.ui().get_page(), page::ACTIVITY);
+    assert_eq!(bench.ui().get_page(), page::CHAT);
 }
 
 #[test]
@@ -875,7 +878,9 @@ fn every_control_is_large_enough_in_every_theme() {
         member(2, Channel::Authenticated),
         member(3, Channel::Absent),
     ];
-    bench.see(&online(&["home"], peers));
+    let mut snap = online(&["home"], peers);
+    snap.chats = vec![chat(8, "home", None, true, 1)];
+    bench.see(&snap);
     bench.ui().invoke_select_peer("3".into());
     let roles = [
         AccessibleRole::Button,
@@ -885,6 +890,7 @@ fn every_control_is_large_enough_in_every_theme() {
         AccessibleRole::Checkbox,
         AccessibleRole::Combobox,
         AccessibleRole::TextInput,
+        AccessibleRole::ListItem,
     ];
     let check = |place: &str| {
         let controls: Vec<ElementHandle> = roles
@@ -907,7 +913,7 @@ fn every_control_is_large_enough_in_every_theme() {
     };
     for (theme, name) in themes::PRESETS.iter().enumerate() {
         bench.ui().invoke_theme_changed(theme as i32);
-        for page in [page::NETWORKS, page::ACTIVITY, page::SETTINGS] {
+        for page in [page::NETWORKS, page::CHAT, page::ACTIVITY, page::SETTINGS] {
             bench.ui().invoke_go_to_page(page);
             bench.settle();
             check(&format!("{name}, page {page}"));
@@ -1049,7 +1055,7 @@ fn the_search_shortcut_keeps_the_keyboard_while_the_vpn_is_off() {
         bench.settle();
         bench.with_control("f");
         assert_eq!(bench.ui().get_page(), page::NETWORKS);
-        bench.with_control("3");
+        bench.with_control("4");
         assert_eq!(bench.ui().get_page(), page::SETTINGS, "from page {page}");
     }
 }
@@ -1238,11 +1244,21 @@ async fn a_power_off_is_sent_while_the_service_still_turns_on() {
         }
         assert!(cycle.stop());
     };
-    let job = run_job(path.to_str().unwrap(), Job::PowerCycle(cycle.clone()));
+    let endpoint = Endpoint {
+        path: path.display().to_string(),
+        number: 0,
+    };
+    let job = run_job(&endpoint, Job::PowerCycle(cycle.clone()));
     let both = async { tokio::join!(job, click).0 };
-    let (request, result) = tokio::time::timeout(Duration::from_secs(10), both)
+    let message = tokio::time::timeout(Duration::from_secs(10), both)
         .await
         .expect("the power off must not wait for the end of turning on");
+    let WorkerMessage::Response {
+        request, result, ..
+    } = message
+    else {
+        panic!("another message");
+    };
     service.abort();
     std::fs::remove_dir_all(&folder).unwrap();
     assert!(matches!(
@@ -1270,4 +1286,265 @@ fn turning_off_when_the_power_cycle_just_ended_is_a_command_of_its_own() {
         bench.commands()[..],
         [IpcCommand::SwitchPower { enable: false }]
     ));
+}
+
+fn chat(id: u64, name: &str, rid: Option<u64>, unread: bool, revision: u64) -> ChatSummary {
+    ChatSummary {
+        id,
+        name: name.into(),
+        nid: rid.is_none().then(|| format!("{name}-nid")),
+        rid,
+        unread,
+        revision,
+    }
+}
+
+fn message(id: u64, author: u64, text: &str) -> ChatEntry {
+    ChatEntry {
+        id,
+        sent_ms: 1_700_000_000_000 + id * 1000,
+        author,
+        own: author == 1,
+        name: Some(format!("peer-{author:03}")),
+        kind: ChatEntryKind::Text,
+        text: text.into(),
+        reply_to: None,
+        edited: false,
+        deleted: false,
+    }
+}
+
+impl Bench {
+    /// The request of the chat that waits for its answer. There is at most one here.
+    fn asked_chat(&self) -> Option<chat::Request> {
+        let mut jobs = self.jobs.borrow_mut();
+        assert!(jobs.len() <= 1, "{} requests", jobs.len());
+        match jobs.pop() {
+            Some(Job::Chat(request)) => Some(request),
+            Some(_) => panic!("another command"),
+            None => None,
+        }
+    }
+
+    fn answer_chat(&self, request: chat::Request, answer: chat::Answer) {
+        let message = WorkerMessage::Chat {
+            request,
+            answer,
+            endpoint: 0,
+        };
+        self.channel.tx.send(message).unwrap();
+        drain();
+        self.settle();
+    }
+
+    fn chat_texts(&self) -> Vec<String> {
+        let lines = self.ui().get_chat_lines();
+        lines.iter().map(|line| line.content.to_string()).collect()
+    }
+}
+
+fn page_of(chat: u64, revision: u64, entries: Vec<ChatEntry>) -> chat::Answer {
+    Ok(Some(chat::Messages {
+        chat,
+        more: false,
+        revision,
+        entries,
+    }))
+}
+
+#[test]
+fn a_chat_is_read_when_somebody_looks_and_only_after_a_change() {
+    let bench = Bench::with(Preferences {
+        notifications: true,
+        ..Preferences::default()
+    });
+    let mut snap = online(&["home"], vec![member(2, Channel::Absent)]);
+    let private = chat(9, "peer-002", Some(2), false, 0);
+    snap.chats = vec![chat(8, "home", None, true, 1), private.clone()];
+    bench.see(&snap);
+    bench.see(&snap);
+    assert_eq!(
+        *bench.notices.borrow(),
+        ["New message in home"],
+        "told once"
+    );
+    assert!(bench.asked_chat().is_none(), "a chat that nobody sees");
+    assert_eq!(bench.ui().get_chat_unread(), 1);
+
+    bench.with_control("2");
+    assert_eq!(bench.ui().get_page(), page::CHAT);
+    assert!(bench.asked_chat().is_none(), "no chat is open yet");
+    let row = &bench.all(AccessibleRole::ListItem, "home, Network chat, new messages")[0];
+    bench.click(row);
+    let request = bench.asked_chat().unwrap();
+    assert!(matches!(
+        request,
+        chat::Request::Read {
+            chat: 8,
+            older: false
+        }
+    ));
+    let mut old = message(2, 2, "gone");
+    old.deleted = true;
+    let mut notice = message(3, 3, "");
+    notice.kind = ChatEntryKind::Joined;
+    let mut other = message(4, 3, "x");
+    other.kind = ChatEntryKind::Other;
+    let mut answer = message(5, 1, "two\nlines\u{202e}");
+    answer.reply_to = Some(1);
+    let entries = vec![message(1, 2, "hello"), old, notice, other, answer];
+    bench.answer_chat(request, page_of(8, 1, entries));
+    assert_eq!(
+        bench.chat_texts(),
+        ["hello", "Message deleted", "peer-003 joined", "two\nlines"]
+    );
+    let lines: Vec<_> = bench.ui().get_chat_lines().iter().collect();
+    assert_eq!(lines[0].author, "peer-002");
+    assert_eq!(lines[1].author, "", "the same author");
+    assert_eq!(lines[3].author, "You");
+    assert_eq!(lines[3].quote, "peer-002: hello");
+
+    snap.chats = vec![chat(8, "home", None, false, 1), private.clone()];
+    bench.see(&snap);
+    assert!(bench.asked_chat().is_none(), "nothing changed");
+    snap.chats = vec![chat(8, "home", None, true, 2), private];
+    bench.see(&snap);
+    let request = bench.asked_chat().unwrap();
+    // A failure is shown, and only the person or a new change asks again.
+    bench.answer_chat(request, Err(refused(504, "timeout")));
+    bench.see(&snap);
+    assert!(bench.asked_chat().is_none());
+    assert_eq!(bench.chat_texts().len(), 4, "the messages stay");
+    bench.click(&bench.button("Try again"));
+    assert!(bench.asked_chat().is_some());
+    assert_eq!(bench.notices.borrow().len(), 1, "it is on the screen");
+}
+
+#[test]
+fn a_message_that_was_not_sent_goes_back_to_its_field() {
+    let bench = Bench::new();
+    let mut snap = online(&["home"], vec![member(2, Channel::Absent)]);
+    snap.chats = vec![
+        chat(8, "home", None, false, 0),
+        chat(9, "peer-002", Some(2), false, 0),
+    ];
+    bench.see(&snap);
+    bench.ui().invoke_open_network_chat("home".into());
+    bench.settle();
+    let request = bench.asked_chat().unwrap();
+    bench.answer_chat(request, page_of(8, 0, Vec::new()));
+
+    // The field has the keyboard at once, and Enter sends.
+    for letter in ["h", "i", "\n"] {
+        bench.key(letter);
+    }
+    let request = bench.asked_chat().unwrap();
+    assert!(matches!(&request, chat::Request::Send { chat: 8, text } if text == "hi"));
+    assert_eq!(bench.ui().get_chat_draft(), "");
+    for letter in ["o", "k", "\n"] {
+        bench.key(letter);
+    }
+    assert!(bench.asked_chat().is_none(), "one at a time");
+    bench.answer_chat(request, Err(refused(403, "You are muted in this chat")));
+    assert_eq!(bench.ui().get_chat_draft(), "hi ok");
+    assert_eq!(bench.ui().get_chat().error, "You are muted in this chat");
+
+    // Each chat keeps the text that was not sent.
+    bench.ui().invoke_open_private_chat("2".into());
+    bench.settle();
+    assert_eq!(bench.ui().get_chat_draft(), "");
+    let request = bench.asked_chat().unwrap();
+    bench.answer_chat(request, page_of(9, 0, Vec::new()));
+    bench.ui().invoke_chat_send("x".repeat(4001).into());
+    assert!(bench.asked_chat().is_none() && !bench.ui().get_chat().error.is_empty());
+    bench.ui().invoke_open_chat("8".into());
+    assert_eq!(bench.ui().get_chat_draft(), "hi ok");
+    bench.asked_chat().unwrap();
+
+    // Without a session the text stays and nothing is sent. The keys of the window still work.
+    bench.see(&turned_off());
+    bench.ui().invoke_chat_send("hi".into());
+    assert!(bench.asked_chat().is_none());
+    assert_eq!(bench.ui().get_chat_draft(), "hi ok");
+    bench.with_control("1");
+    assert_eq!(bench.ui().get_page(), page::NETWORKS);
+}
+
+#[test]
+fn a_private_chat_opens_from_the_member_also_in_the_compact_window() {
+    let bench = Bench::with(Preferences {
+        mode: WindowMode::Compact,
+        ..Preferences::default()
+    });
+    let mut snap = online(&["home"], vec![member(2, Channel::Absent)]);
+    bench.see(&snap);
+    bench.ui().invoke_open_private_chat("2".into());
+    bench.settle();
+    assert_eq!((bench.ui().get_mode(), bench.ui().get_page()), (0, 3));
+    let request = bench.asked_chat().unwrap();
+    // A text for one member must not end in the only other chat.
+    bench.answer_chat(request, Err(refused(503, "no")));
+    snap.chats = vec![chat(8, "home", None, false, 0)];
+    bench.see(&snap);
+    assert!(bench.asked_chat().is_none());
+    assert!(!bench.ui().get_chat().can_send && bench.ui().get_chat().error == "no");
+
+    bench.ui().invoke_open_private_chat("2".into());
+    bench.settle();
+    let request = bench.asked_chat().unwrap();
+    assert!(matches!(request, chat::Request::Open { rid: 2 }));
+    bench.answer_chat(request, page_of(9, 1, vec![message(1, 2, "hello")]));
+    snap.chats = vec![chat(9, "peer-002", Some(2), false, 1)];
+    bench.see(&snap);
+    assert!(bench.asked_chat().is_none());
+    assert_eq!(bench.ui().get_chat().name, "peer-002");
+    assert_eq!(bench.chat_texts(), ["hello"]);
+    bench.key("h");
+    assert_eq!(
+        bench.ui().get_chat_draft(),
+        "h",
+        "the field has the keyboard"
+    );
+}
+
+#[test]
+fn the_messages_stay_at_the_end_and_a_reader_stays_where_he_is() {
+    let bench = Bench::new();
+    let mut snap = online(&["home"], Vec::new());
+    snap.chats = vec![chat(8, "home", None, false, 1)];
+    bench.see(&snap);
+    // The only chat opens with the page.
+    bench.with_control("2");
+    let many = |from: u64| (from..500).map(|id| message(id, 2, &format!("text {id}")));
+    let request = bench.asked_chat().unwrap();
+    bench.answer_chat(request, page_of(8, 1, many(400).collect()));
+    let place = |id: u64| {
+        let shown = ElementQuery::from_root(&bench.window)
+            .match_accessible_role(AccessibleRole::ListItem)
+            .match_predicate(move |e| {
+                let label = e.accessible_label().unwrap_or_default();
+                label.ends_with(&format!(": text {id}"))
+            })
+            .find_first();
+        shown.unwrap().absolute_position().y
+    };
+    assert!((500.0..760.0).contains(&place(499)), "{}", place(499));
+
+    let window = bench.window.window();
+    window.dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(800.0, 300.0),
+        delta_x: 0.0,
+        delta_y: 100_000.0,
+    });
+    bench.wait(500);
+    let before = place(401);
+    assert!(before > 0.0, "{before}");
+    bench.ui().invoke_chat_older();
+    let request = bench.asked_chat().unwrap();
+    bench.answer_chat(request, page_of(8, 2, many(1).collect()));
+    assert!(
+        (place(400) - before).abs() < 40.0,
+        "{} {before}",
+        place(400)
+    );
 }

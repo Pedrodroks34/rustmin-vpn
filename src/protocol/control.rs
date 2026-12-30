@@ -1,3 +1,4 @@
+use crate::protocol::chat::{ChatEvents, ChatReply, ListedChat};
 use crate::protocol::tlv::{TlvEncoder, TlvMessage, TlvRecord, TlvTag};
 use crate::Result;
 use serde::{Deserialize, Serialize};
@@ -201,6 +202,7 @@ pub enum ClientOp {
     UdpCandidates = 28,
     JoinNetwork = 39,
     SearchNetworks = 43,
+    ChatCommand = 48,
     ManageNetwork = 52,
 }
 
@@ -215,6 +217,7 @@ impl From<u32> for ClientOp {
             28 => ClientOp::UdpCandidates,
             39 => ClientOp::JoinNetwork,
             43 => ClientOp::SearchNetworks,
+            48 => ClientOp::ChatCommand,
             52 => ClientOp::ManageNetwork,
             _ => ClientOp::ManageNetwork,
         }
@@ -243,6 +246,8 @@ pub enum ServerOp {
     JoinApproved = 42,
     Refusal = 44,
     PublicNetworks = 45,
+    ChatReply = 47,
+    ChatEvents = 48,
 }
 
 impl From<u32> for ServerOp {
@@ -266,6 +271,8 @@ impl From<u32> for ServerOp {
             42 => ServerOp::JoinApproved,
             44 => ServerOp::Refusal,
             45 => ServerOp::PublicNetworks,
+            47 => ServerOp::ChatReply,
+            48 => ServerOp::ChatEvents,
             _ => ServerOp::Ignore,
         }
     }
@@ -1791,6 +1798,10 @@ pub enum ServerMessage {
     UdpCandidates(UdpCandidates),
     Message(ServerNotice),
     Registered(Registered),
+    ChatReply(ChatReply),
+    ChatEvents(ChatEvents),
+    /// The chats named in the message that follows it.
+    Chats(Vec<ListedChat>),
     Unknown(Vec<u8>),
 }
 
@@ -1815,6 +1826,9 @@ impl ServerMessage {
             ServerMessage::UdpCandidates(_) => "UdpCandidates",
             ServerMessage::Message(_) => "Message",
             ServerMessage::Registered(_) => "Registered",
+            ServerMessage::ChatReply(_) => "ChatReply",
+            ServerMessage::ChatEvents(_) => "ChatEvents",
+            ServerMessage::Chats(_) => "Chats",
             ServerMessage::Unknown(_) => "Unknown",
         }
     }
@@ -1884,6 +1898,8 @@ impl ServerMessage {
                 Ok(ServerMessage::UdpCandidates(UdpCandidates::from_tlv(&msg)?))
             }
             ServerOp::Message => Ok(ServerMessage::Message(ServerNotice::from_tlv(&msg)?)),
+            ServerOp::ChatReply => Ok(ServerMessage::ChatReply(ChatReply::from_bytes(bytes)?)),
+            ServerOp::ChatEvents => Ok(ServerMessage::ChatEvents(ChatEvents::from_bytes(bytes)?)),
             ServerOp::Ignore => Ok(ServerMessage::Unknown(bytes.to_vec())),
         }
     }
@@ -1932,7 +1948,9 @@ impl ServerMessage {
             ServerMessage::RelayOffer(_) => ServerOp::RelayOffer as u32,
             ServerMessage::UdpCandidates(_) => ServerOp::UdpCandidates as u32,
             ServerMessage::Message(_) => ServerOp::Message as u32,
-            ServerMessage::Unknown(_) => 0,
+            ServerMessage::ChatReply(_) => ServerOp::ChatReply as u32,
+            ServerMessage::ChatEvents(_) => ServerOp::ChatEvents as u32,
+            ServerMessage::Chats(_) | ServerMessage::Unknown(_) => 0,
         }
     }
 }
@@ -2118,7 +2136,7 @@ impl Registered {
 }
 
 /// A name that breaks the text rules must not hide the member or network that carries it.
-fn display_name_from_wire(wire: &[u8]) -> String {
+pub(super) fn display_name_from_wire(wire: &[u8]) -> String {
     let body = wire.strip_suffix(&[0, 1]).unwrap_or(wire);
     let units = body
         .as_chunks::<2>()
@@ -2841,7 +2859,7 @@ impl ServerNotice {
     }
 }
 
-fn raw_records(buf: &[u8]) -> Result<Vec<(u32, Vec<u8>)>> {
+pub(super) fn raw_records(buf: &[u8]) -> Result<Vec<(u32, Vec<u8>)>> {
     let mut out = Vec::new();
     let mut input = buf;
     while !input.is_empty() {
@@ -2862,14 +2880,14 @@ fn raw_records(buf: &[u8]) -> Result<Vec<(u32, Vec<u8>)>> {
     Ok(out)
 }
 
-fn raw_find(records: &[(u32, Vec<u8>)], tag: u32) -> Option<&[u8]> {
+pub(super) fn raw_find(records: &[(u32, Vec<u8>)], tag: u32) -> Option<&[u8]> {
     records
         .iter()
         .find(|(t, _)| *t == tag)
         .map(|(_, b)| b.as_slice())
 }
 
-fn raw_u32_val(bytes: &[u8]) -> Option<u32> {
+pub(super) fn raw_u32_val(bytes: &[u8]) -> Option<u32> {
     if bytes.len() == 4 {
         Some(u32::from_be_bytes(bytes.try_into().unwrap()))
     } else {
@@ -2877,7 +2895,7 @@ fn raw_u32_val(bytes: &[u8]) -> Option<u32> {
     }
 }
 
-fn raw_u64_val(bytes: &[u8]) -> Option<u64> {
+pub(super) fn raw_u64_val(bytes: &[u8]) -> Option<u64> {
     if bytes.len() == 8 {
         Some(u64::from_be_bytes(bytes.try_into().unwrap()))
     } else {

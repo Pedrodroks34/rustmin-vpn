@@ -122,6 +122,8 @@ pub struct DaemonSnapshot {
     pub rtt_broker_us: Option<u64>,
     pub vpn: super::wire::VpnState,
     pub transport_control: bool,
+    /// The networks first, in the order of their names.
+    pub chats: Vec<super::wire::ChatSummary>,
 }
 
 impl DaemonSnapshot {
@@ -151,6 +153,7 @@ impl DaemonSnapshot {
             rtt_broker_us: None,
             vpn: Default::default(),
             transport_control: false,
+            chats: Vec::new(),
         }
     }
 

@@ -77,6 +77,10 @@ component CompactMenuBar inherits Rectangle {
             }
             MenuSeparator { }
             MenuItem {
+                title: Ui.chat-unread > 0 ? @tr("Chat ({})", Ui.chat-unread) : @tr("Chat");
+                activated => { Ui.go-to-page(3); }
+            }
+            MenuItem {
                 title: @tr("Find a member");
                 enabled: Ui.identity.usable;
                 activated => { Ui.show-compact-search(true); }

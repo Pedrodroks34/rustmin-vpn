@@ -1,3 +1,4 @@
+pub mod chat;
 pub mod control;
 pub mod framing;
 pub mod packets;

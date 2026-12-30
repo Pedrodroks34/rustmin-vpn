@@ -21,6 +21,7 @@ A result in one environment proves nothing about another:
 | First registration of a new device | implemented. Not repeated officially with the current daemon |
 | Links across the internet, through NAT | UDP with ENET confirmed officially with earlier versions. The current version was tested locally across two NATs |
 | Full and Compact mode, seven themes in light and dark, Portuguese and English | implemented. The window of 0.1.0-23 was checked in private Wayland and X11 sessions with a simulated service. 0.1.0-23 to 0.1.0-25 were used with the official service and one Windows client: see below |
+| Chat of a network and private chat | implemented. Confirmed with the official service between two devices with this client, not with the official Windows client |
 | LAN discovery through broadcast and multicast | one official test with one game |
 | Recovery after a lost connection to the service, and after the interface was deleted | implemented, confirmed officially |
 | Networks and connections restored after a restart of the service, without a password | implemented, confirmed officially |
@@ -87,10 +88,10 @@ One game was tested, with an earlier version of this client: Minecraft Java Edit
 
 | Group | Result |
 |---|---|
-| Library | 582 passed, 2 ignored |
-| Library and 58 test programs | 791 passed, 3 ignored |
+| Library | 608 passed, 2 ignored |
+| Library and 58 test programs | 817 passed, 3 ignored |
 | The same tests that need an interface, in isolated namespaces | 28 programs, none skipped |
-| GUI, in a build for debugging | 223 passed. 32 of them drive the real window without a screen |
+| GUI, in a build for debugging | 228 passed. 39 of them drive the real window without a screen |
 | Fuzzing, 12 targets | no crash in the recorded campaigns. The targets were compiled again for 0.1.0-35, not run again |
 | Known vulnerabilities in dependencies | none reported on 24 December 2026. Seven packages below the GUI toolkit are marked as no longer maintained, and one version was withdrawn by its author. The toolkit needs them |
 
@@ -212,9 +213,22 @@ No run of several hours was made with these programs. A run of five hours was pl
 
 **Name of the device.** One program changed the name of one test device on the official service, with another test device in the same network. Both ran this client, with a simulated network interface. The name was changed in the window and set back with `rustmin rename`. Each time the other device showed the new name within seconds, without a new login. A name with an accent and a symbol was also accepted, in a test program. Before that, two logins with another name did not change the name for the other device. The official Windows client was not used in this check.
 
+## 1.1.0
+
+1.1.0 has the chat and the packages for arm64. It was not tested with the official Windows client. The programs below were built from its source before the version number changed.
+
+**Chat.** Two test devices with this client, a simulated network interface and the official service. One used the window, the other `rustmin chat`. Checked: a text in both directions in the chat of a network and in a private chat, the mark for new messages, earlier messages, a quote, a change and a deletion made with a test program, and a text with accents. The test messages were deleted afterwards. Not checked: the official Windows client, a chat with more than 100 messages from the official service, and the answers for a muted member or during maintenance. The last ones and the loading in parts were tested with a local server.
+
+**arm64.** The programs were compiled on x86_64 for Debian 12 on arm64, and ran there in the emulator of QEMU for single programs, on the kernel of the x86_64 computer. No computer with an arm64 processor was used.
+
+- All tests of the library, the 58 test programs and the GUI passed, with the ones that need an interface or NAT. In the first run, 14 tests in 6 programs failed and one more program did not end. The causes were the emulator, which does not translate the rules of the firewall, a run as root, and a test that depends on speed. With the network tools of the computer, an ordinary user and a run alone, all of them passed.
+- The DEB and the portable archive passed `verify.py`. The DEB was installed, and no library was missing. systemd did not run there, so the service was not started by its unit.
+- With the official service and a simulated interface, the arm64 service connected to 1.0.1 on x86_64 over ENET, sent a chat message and showed the list in the window.
+- The RPM for arm64 and the installation of the archive were not tested.
+
 ## Limits
 
-- Only x86_64 was used. On systems other than Arch Linux (CachyOS) the program ran in virtual machines, for some minutes each.
+- Real computers and virtual machines were all x86_64. arm64 ran in an emulator only. On systems other than Arch Linux (CachyOS) the program ran in virtual machines, for some minutes each.
 - GNOME ran without an extension for tray icons, so no icon was seen there.
 - Only one version of the official Windows service was used in the official runs above.
 - The cryptography and the login to the official service had a source review with AI assistance only. No human cryptographer has reviewed them.

@@ -195,3 +195,42 @@ export struct Shortcut {
     keys: string,
     action: string,
 }
+
+export struct ChatRow {
+    id: string,
+    name: string,
+    private: bool,
+    unread: bool,
+    selected: bool,
+}
+
+/// The open chat. `id` is empty when there is none.
+export struct ChatState {
+    id: string,
+    name: string,
+    private: bool,
+    /// The server has earlier messages.
+    more: bool,
+    loading: bool,
+    sending: bool,
+    can-send: bool,
+    can-retry: bool,
+    error: string,
+}
+
+export struct ChatLine {
+    /// Somebody joined or left, or the chat began.
+    notice: bool,
+    /// Empty when the message before is of the same author.
+    author: string,
+    speaker: string,
+    own: bool,
+    /// The message was deleted.
+    muted: bool,
+    /// The message that this one answers.
+    quote: string,
+    content: string,
+    time-text: string,
+    full-date: string,
+    separator: string,
+}

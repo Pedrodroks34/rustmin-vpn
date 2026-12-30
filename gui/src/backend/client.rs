@@ -204,7 +204,10 @@ pub fn command_deadline(cmd: &IpcCommand) -> Duration {
         | IpcCommand::LeaveNetworkByNid { .. }
         | IpcCommand::DeleteNetworkByNid { .. }
         | IpcCommand::RenameDevice { .. } => NETWORK_COMMAND_TIMEOUT,
-        IpcCommand::ConnectPeerViaBroker { .. } => CONNECT_COMMAND_TIMEOUT,
+        IpcCommand::ConnectPeerViaBroker { .. }
+        | IpcCommand::ReadChat { .. }
+        | IpcCommand::SendChatMessage { .. }
+        | IpcCommand::OpenPrivateChat { .. } => CONNECT_COMMAND_TIMEOUT,
         IpcCommand::SwitchPower { enable: true } => POWER_ON_TIMEOUT,
         IpcCommand::SwitchPower { enable: false }
         | IpcCommand::ClosePeerLink { .. }

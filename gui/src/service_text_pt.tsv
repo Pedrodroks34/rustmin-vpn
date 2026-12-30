@@ -1,3 +1,4 @@
+A message has 1 to 4000 characters	Uma mensagem tem de 1 a 4000 caracteres
 Connected with IP {}	Conectado com sucesso com IP {}
 ENET channel closed	canal ENET encerrado
 I/O error on the IPC socket: {}	erro de I/O no socket IPC: {}
@@ -22,6 +23,7 @@ MOCK active: no real data of the service was read	MOCK ativo: nenhum dado real d
 Member is no longer an administrator of the network	Membro rebaixado de administrador na rede
 Member is now an administrator of the network	Membro promovido a administrador na rede
 Member removed from the network	Membro removido da rede
+Message sent	Mensagem enviada
 Network '{}' created and confirmed by the server	Rede '{}' criada e confirmada pelo servidor
 Network {} deleted	Rede {} excluída
 NewConnection for rid {} does not match the request {}	NewConnection para rid {} não corresponde ao pedido {}
@@ -47,6 +49,7 @@ The NID of the network is not available in the current state of the server	NID d
 The VPN is off	Desconectado com sucesso
 The VPN is off: turn it on before you change the name	A VPN está desligada: ligue antes de trocar o nome
 The VPN is off: turn it on before you join or create a network	A VPN está desligada: ligue antes de entrar ou criar uma rede
+The chat is under maintenance	O chat está em manutenção
 The connection could not be started: an attempt to connect to rid {} is already running	Falha ao iniciar a conexão: já há uma tentativa de conexão em curso para o rid {}
 The connection could not be started: {}	Falha ao iniciar a conexão: {}
 The control session changed while joining	Sessão de controle mudou durante a entrada
@@ -71,17 +74,23 @@ The process answering on this socket is not the VPN service. Nothing was sent to
 The server confirmed that this device left	Saída confirmada pelo servidor
 The server created the network, but the control session changed before it was registered here; it appears again when you join it	O servidor criou a rede, mas a sessão de controle mudou antes do registro local; ela volta a aparecer ao entrar de novo
 The server did not confirm that this device left: {}	O servidor não confirmou a saída: {}
+The server did not confirm the chat request: {}	O servidor não confirmou o pedido do chat: {}
 The server did not confirm the new name: {}	O servidor não confirmou o novo nome: {}
 The server did not confirm the new network in time; it may have been created anyway: {}	O servidor não confirmou a criação da rede a tempo; ela pode ter sido criada mesmo assim: {}
 The server has the new name, but this computer did not save it: {}	O servidor já tem o novo nome, mas este computador não o salvou: {}
+The server refused the chat request: {}	O servidor recusou o pedido do chat: {}
 The server refused to create the network: {}	O servidor recusou a criação da rede: {}
+There is no connection to the server	Não há conexão com o servidor
 There is no control connection	Conexão de controle não estabelecida
+This chat does not exist	Este chat não existe
+This device is in none of your networks	Este dispositivo não está em nenhuma das suas redes
 UDP candidates from the server given to the UDP path	candidatos UDP do servidor entregues ao caminho UDP
 UDP path failed	caminho UDP falhou
 UDP path without a usable nonce; giving up	caminho UDP sem nonce utilizável; desistindo
 UDP punch too short: expected {} bytes, received {}	punch UDP muito curto: esperado {} bytes, recebido {}
 Unexpected answer from the server to the new network	Resposta inesperada do servidor à criação da rede
 VIP {} already belongs to another node	o VIP {} já pertence a outro nó
+You are muted in this chat	Você está silenciado neste chat
 a second op 11 in the same session: the attempt ends (§8.3)	um segundo op 11 na mesma sessão: a tentativa aborta (§8.3)
 accept peer: {}	aceitar par: {}
 address of the listener: {}	endereço do listener: {}

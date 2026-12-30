@@ -70,6 +70,7 @@ A change must not break any of these rules. Each one has regression tests.
 | Network password | memory of the daemon only. It is forgotten at power off or restart |
 | Device identity | file with mode 0600 in a directory with mode 0700 |
 | Session keys | memory only |
+| Chat messages | memory of the daemon and of the window only. The official service keeps the history |
 | On or off | `state.json` in the same directory. It holds no secret |
 
 Session keys and handshake secrets are wiped after use. Not every copy of a password, of the device credential or of a decrypted message of the service is. A password on the command line (`--password`) is visible to other local users. Use the prompt or `--password-stdin`.
@@ -89,6 +90,7 @@ Session keys and handshake secrets are wiped after use. Not every copy of a pass
 - **Services on your computer.** Members of your networks can reach programs that listen on the virtual address. Use a firewall.
 - **Group membership.** It is checked when a program connects. Someone removed from the group keeps an open connection until it closes.
 - **Relay.** Relay traffic passes through a server of the official service. It is encrypted between the peers, but the secret for that comes from the same service. Do not rely on it against the operator of the service.
+- **Chat.** The messages go through the official service, which stores them and can read them. The peers do not encrypt them for each other. Every user in the group `rustmin-vpn` can read the chats of this device through the socket. A message given to `rustmin chat send` is visible to other local users while the command runs.
 - **Interruption.** Someone on the network path can break a connection.
 
 ## Checks

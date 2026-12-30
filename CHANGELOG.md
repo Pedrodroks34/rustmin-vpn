@@ -2,6 +2,17 @@
 
 This file lists the changes that matter to users.
 
+## 1.1.0
+
+### Added
+
+- The chat of each network and private chats with one member, as in the official client: a **Chat** page in the GUI, **Send a message** in the menu of a member, **Open chat** in the menu of a network, and `rustmin chat`. The official service keeps the messages, so the ones from before are there too. It was tested between two devices with this client, not with the official Windows client.
+- Packages for arm64: DEB, RPM and the portable archive. They were tested in an emulator only, not on a computer with such a processor.
+
+### Changed
+
+- Ctrl+2 opens the chat. Activity is Ctrl+3 and Settings is Ctrl+4.
+
 ## 1.0.1
 
 ### Added

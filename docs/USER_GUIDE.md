@@ -23,7 +23,7 @@ The daemon also remembers whether the VPN was on, and turns it on again when the
 
 | Mode | Use |
 |---|---|
-| Full | pages for Networks, Activity and Settings, with details of the selected peer and traffic numbers |
+| Full | pages for Networks, Chat, Activity and Settings, with details of the selected peer and traffic numbers |
 | Compact | a small window with the networks, the peers and a menu bar |
 
 Changing the mode does not interrupt the VPN. Each mode remembers its own window size.
@@ -32,7 +32,7 @@ Changing the mode does not interrupt the VPN. Each mode remembers its own window
 |---|---|
 | Ctrl+Shift+M | change mode |
 | Ctrl+Shift+P | turn the VPN on or off |
-| Ctrl+1, 2, 3 | open Networks, Activity, Settings (Full mode) |
+| Ctrl+1, 2, 3, 4 | open Networks, Chat, Activity, Settings (Full mode) |
 | Ctrl+F | find a peer |
 | Ctrl+N | create a network (VPN on) |
 | Ctrl+J | join a network (VPN on) |
@@ -53,7 +53,7 @@ Changing the mode does not interrupt the VPN. Each mode remembers its own window
 
 ## Peers
 
-The menu of a peer has these actions: connect, disconnect, measure the latency, choose the connection type, copy the address or the name, and show the peer in the activity page.
+The menu of a peer has these actions: send a message, connect, disconnect, measure the latency, choose the connection type, copy the address or the name, and show the peer in the activity page.
 
 A peer that is only in the list of a network is not connected. The state next to its name says so. "Not connected" means that the peer is online and has no channel to your device. "Unknown" means that the service did not say whether it is online.
 
@@ -65,6 +65,17 @@ The transport of a connected peer is shown next to it:
 The client chooses the transport and connects again after a link drops. You can choose a transport yourself in the details or in the menu of the peer, under **Connection type**. **Automatic** is the normal choice. A fixed transport can make a peer unreachable, and the relay is usually slower. The choice is forgotten when the service restarts.
 
 If you disconnect a channel yourself, it stays closed until you connect it or turn the VPN off and on. Disconnecting a channel does not remove the peer from the network.
+
+## Chat
+
+Each network has a chat for all its members. A private chat is between you and one member. Open them on the **Chat** page, with **Open chat** in the menu of a network, or with **Send a message** in the menu of a member. In Compact mode the page is in the menu **Network** and opens the Full mode.
+
+- Enter sends the message. A message has up to 4000 characters.
+- A mark shows a chat with new messages. It counts only messages that arrive while the VPN is on. The page also shows older ones.
+- **Load earlier messages** goes back in the history. The window keeps about the last 1000 messages of a chat.
+- The menu of a message (right button of the mouse) copies its text. The keyboard alone cannot do that yet.
+- The official service keeps the messages and can read them. Do not send passwords.
+- You cannot change or delete a message, answer one with a quote, or ignore a member. Changes, deletions and quotes that others make are shown.
 
 ## Tray and notifications
 
@@ -84,7 +95,7 @@ Desktop notifications are off by default. They need the program `notify-send`.
 | Appearance | seven themes. System, light or dark mode. Less transparency for the theme Glass. Less motion |
 | Language | Brazilian Portuguese or English |
 | Window | startup mode, remember window size, tray options |
-| Notifications | messages of the desktop when a connection changes |
+| Notifications | messages of the desktop when a connection changes or a chat has a new message. The text of the message is not shown |
 | Peers | show offline peers, measure latency automatically. This sends one ping every 30 seconds to each connected peer |
 | Advanced | refresh interval, extra diagnostics, path of the daemon socket |
 
@@ -98,6 +109,9 @@ The CLI controls the same daemon. Its commands, messages and errors are in Engli
 | `rustmin connect` | turn the VPN on |
 | `rustmin join --network NAME` | join a network. The password is asked without showing it |
 | `rustmin rename NAME` | change the name that the members of your networks see for this device. The VPN must be on. Use quotation marks for a name with spaces |
+| `rustmin chat list` | list your chats and mark the ones with new messages |
+| `rustmin chat read NAME` | show the last messages. NAME is a network, or the name, number or address of a member. `--older` loads up to 100 more |
+| `rustmin chat send NAME TEXT` | send a message. Use quotation marks for a text with spaces |
 | `rustmin leave --network NAME` | leave a network. The VPN must be on, and the name must be exact |
 | `rustmin list` | list your networks |
 | `rustmin peer list` | list the peers with their transport |

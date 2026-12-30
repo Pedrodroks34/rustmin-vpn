@@ -304,8 +304,8 @@ export component SettingsPage inherits Rectangle {
                 SettingsSection {
                     heading: @tr("Notifications");
                     Toggle {
-                        label: @tr("Desktop notifications for connection changes");
-                        description: @tr("Members connected or lost, the VPN going off, and the service stopping.");
+                        label: @tr("Desktop notifications");
+                        description: @tr("Members connected or lost, new chat messages, the VPN going off, and the service stopping.");
                         is-checked: Ui.notifications;
                         value-changed(v) => { Ui.preference-toggled("notifications", v); }
                     }

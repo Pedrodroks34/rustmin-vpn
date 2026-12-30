@@ -68,6 +68,12 @@ A removal that the service announces is applied at once. If a later list only le
 
 The GUI does not decide any of this. It shows what the daemon reports.
 
+### Chat
+
+`src/protocol/chat.rs` reads and writes the messages, and `src/daemon/chat.rs` keeps them. The official service has the history. The daemon loads up to 100 messages at a time when a frontend asks, and keeps them in memory only: up to 1000 messages and 3 MiB per chat, 1024 chats, and 16 MiB together. Leaving a network removes its chat, and turning the VPN off removes them all. A new login loads the messages again, because others can have changed or deleted some meanwhile. A chat of a network that is not in the current list is never shown.
+
+The state that the frontends poll has only the names of the chats, a mark for new messages and a number that changes with the messages. The GUI asks for the messages of the chat that is on the screen, and only after that number changed.
+
 ### Peer connections
 
 The daemon connects to every authorized member that is online, without a request from the user. The code is in `daemon/connections.rs` and `orchestration/policy.rs`. It opens at most 8 connections at the same time and keeps at most 64 automatic links. Offers that come from an authorized peer are accepted without a question. For each peer the daemon tries several paths at the same time:
@@ -92,7 +98,7 @@ The user can choose one transport for a peer: automatic, direct TCP, ENET or rel
 
 ## GUI
 
-The GUI is a separate Cargo workspace. It does not link the root crate. It only knows the socket protocol. The interface is written in Slint (`gui/ui/`). The connection and the messages are in `gui/src/backend/`. `gui/src/session.rs` turns one answer of the daemon into one state, and the windows, the tray, the title, the notifications and the activity list all use that state. `gui/src/rows.rs` prepares the list and `gui/src/outcome.rs` explains the result of a command. The GUI has a Full and a Compact mode in the same process. Only one instance runs at a time. Closing the GUI does not turn the VPN off.
+The GUI is a separate Cargo workspace. It does not link the root crate. It only knows the socket protocol. The interface is written in Slint (`gui/ui/`). The connection and the messages are in `gui/src/backend/`. `gui/src/session.rs` turns one answer of the daemon into one state, and the windows, the tray, the title, the notifications and the activity list all use that state. `gui/src/rows.rs` prepares the list, `gui/src/chat.rs` the chat, and `gui/src/outcome.rs` explains the result of a command. The GUI has a Full and a Compact mode in the same process. Only one instance runs at a time. Closing the GUI does not turn the VPN off.
 
 ## Files
 

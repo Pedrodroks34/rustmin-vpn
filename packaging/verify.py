@@ -34,6 +34,8 @@ PRIVATE = {
 # The names of development phases do not belong in what a user sees. The source has them in no file either.
 PHASE = rb"\b[Ff]ase[ _-]?\d\d\b|\b[Pp]hase[ _-]?\d\d\b|\bF\d\d_[A-Z]"
 OLDEST_GLIBC = (2, 35)
+# The number of the processor in the header of a program.
+MACHINES = {"x86_64": b"\x3e\x00", "amd64": b"\x3e\x00", "aarch64": b"\xb7\x00", "arm64": b"\xb7\x00"}
 
 
 def run(*command, **options):
@@ -157,7 +159,11 @@ def check_source(path):
 def check_package(path):
     problems = []
     files = entries(path, problems)
-    archive = path.name.endswith("linux-x86_64.tar.gz")
+    archive = path.name.endswith(".tar.gz")
+    processor = re.search(r"[-_.](x86_64|amd64|aarch64|arm64)\.", path.name)
+    if not processor:
+        return ["the name does not say the processor"], "not checked"
+    processor = processor[1]
     extra = set()
     if archive:
         top = path.name.removesuffix(".tar.gz")
@@ -183,8 +189,8 @@ def check_package(path):
     glibcs = []
     for program in ("rustmin", "rustmin-gui"):
         data = files.get(f"{prefix}bin/{program}", (0, b""))[1]
-        if data[:4] != b"\x7fELF" or data[18:20] != b"\x3e\x00":
-            problems.append(f"{program}: not an x86_64 program")
+        if data[:4] != b"\x7fELF" or data[18:20] != MACHINES[processor]:
+            problems.append(f"{program}: not an {processor} program")
             continue
         needs = glibc(data)
         glibcs.append(f"{program} glibc {'.'.join(map(str, needs))}")

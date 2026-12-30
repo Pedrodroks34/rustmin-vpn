@@ -80,6 +80,7 @@ impl rustmin_vpn::daemon::ipc::IpcHandler for TwoNetworks {
                     own_name: None,
                     broker_rtt_us: None,
                     vpn: Default::default(),
+                    chats: Vec::new(),
                 };
             }
             self.asked.lock().unwrap().push(command);

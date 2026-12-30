@@ -12,7 +12,7 @@ This finds a damaged download. It does not prove who made the file. If a release
 
 ## Supported systems
 
-The processor must be x86_64. Other processors were not built or tested. The system needs systemd and the module `tun` of the kernel.
+The processor must be x86_64 or arm64 (aarch64). Nobody has used the arm64 packages on a real computer yet: they were tested in an emulator. There is no Arch package for arm64. The system needs systemd and the module `tun` of the kernel.
 
 | System | Package | Status |
 |---|---|---|
@@ -43,9 +43,9 @@ You need `git` and Rust 1.95 or newer. If your distribution has an older Rust, u
 | Format | Build tools | Command | Result in `target/dist` |
 |---|---|---|---|
 | Arch | `base-devel`, `python`, and the packages in `packaging/arch/PKGBUILD` | `packaging/build.sh arch` | `rustmin-vpn-<version>-x86_64.pkg.tar.zst` |
-| DEB | `build-essential debhelper pkg-config libssl-dev libfontconfig-dev python3` | `packaging/build.sh deb` | `rustmin-vpn_<version>_amd64.deb` |
-| RPM | `rpm-build systemd-rpm-macros gcc cargo openssl-devel fontconfig-devel desktop-file-utils python3` | `packaging/build.sh rpm` | `rustmin-vpn-<version>.x86_64.rpm` |
-| Portable archive | the same as for DEB, without `debhelper` | `packaging/build.sh archive` | `rustmin-vpn-<version>-linux-x86_64.tar.gz` |
+| DEB | `build-essential debhelper pkg-config libssl-dev libfontconfig-dev python3` | `packaging/build.sh deb` | `rustmin-vpn_<version>_amd64.deb` or `_arm64.deb` |
+| RPM | `rpm-build systemd-rpm-macros gcc cargo openssl-devel fontconfig-devel desktop-file-utils python3` | `packaging/build.sh rpm` | `rustmin-vpn-<version>.x86_64.rpm` or `.aarch64.rpm` |
+| Portable archive | the same as for DEB, without `debhelper` | `packaging/build.sh archive` | `rustmin-vpn-<version>-linux-x86_64.tar.gz` or `-linux-aarch64.tar.gz` |
 
 The build does not install these tools. On Arch Linux, this installs all of them:
 
@@ -65,7 +65,7 @@ sha256sum --check --ignore-missing SHA256SUMS
 
 ## Install
 
-Run these commands in the directory of the package. After a build, that is `target/dist`. If it holds more than one version, write the full file name.
+Run these commands in the directory of the package. After a build, that is `target/dist`. If it holds more than one version, write the full file name. On arm64, write `arm64` for `amd64` and `aarch64` for `x86_64`.
 
 Arch Linux, CachyOS:
 

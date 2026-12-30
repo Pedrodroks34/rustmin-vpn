@@ -1,3 +1,4 @@
+mod chat;
 mod password_input;
 mod peer;
 
@@ -116,6 +117,12 @@ pub enum Commands {
     Rename {
         #[arg(help = "New name, up to 64 characters")]
         name: String,
+    },
+
+    #[command(about = "Chats with your networks and with single members")]
+    Chat {
+        #[command(subcommand)]
+        command: chat::ChatCommands,
     },
 
     #[command(about = "Leave a network")]
@@ -316,6 +323,8 @@ pub async fn run(cli: Cli) -> crate::Result<()> {
         }
 
         Commands::Peer { command } => peer::run(command).await,
+
+        Commands::Chat { command } => chat::run(command).await,
 
         Commands::Interface { name, mock } => {
             println!("Checking the TAP interface '{}'...", name);

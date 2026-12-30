@@ -1,5 +1,5 @@
 pkgname=rustmin-vpn
-pkgver=1.0.1
+pkgver=1.1.0
 pkgrel=1
 pkgdesc='Unofficial native Linux client compatible with Radmin VPN'
 url='https://github.com/Pedrodroks34/rustmin-vpn'

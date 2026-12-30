@@ -87,8 +87,6 @@ jobs:
             to=target/dist/${file##*/}
             if [ -e "$to" ]; then cmp "$file" "$to"; else cp -p "$file" "$to"; fi
           done < <(find parts -type f ! -name SHA256SUMS -print0)
-          python3 scripts/generate_sbom.py Cargo.toml target/dist/rustmin.cdx.json
-          python3 scripts/generate_sbom.py gui/Cargo.toml target/dist/rustmin-gui.cdx.json
           packaging/build.sh checksums
       - name: Create the draft
         env:

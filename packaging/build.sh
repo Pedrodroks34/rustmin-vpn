@@ -63,7 +63,7 @@ build_deb() {
   cd "$work/$name-$version"
   cp -R packaging/debian debian
   dpkg-buildpackage --build=binary --unsigned-changes --unsigned-source --unsigned-buildinfo
-  cp "$work/${name}_${full}_amd64.deb" "$dist/"
+  cp "$work/${name}_${full}_$(dpkg --print-architecture).deb" "$dist/"
 }
 
 build_rpm() {
@@ -71,12 +71,13 @@ build_rpm() {
   mkdir -p "$work/rpm/SOURCES"
   cp "$source" "$work/rpm/SOURCES/"
   rpmbuild -bb --define "_topdir $work/rpm" --define 'use_source_date_epoch_as_buildtime 1' --define '_buildhost localhost' "$here/rpm/$name.spec"
-  cp "$work"/rpm/RPMS/x86_64/*.rpm "$dist/"
+  cp "$work"/rpm/RPMS/"$(uname -m)"/*.rpm "$dist/"
 }
 
 build_archive() {
   prepare
-  local top=$name-$full-linux-x86_64
+  local top
+  top=$name-$full-linux-$(uname -m)
   export CARGO_TARGET_DIR=$work/target
   cd "$work/$name-$version"
   packaging/compile.sh fetch
@@ -115,7 +116,7 @@ checksums() {
 }
 
 list() {
-  (cd "$dist" && { printf '%s\n' "${files[@]##*/}"; find . -maxdepth 1 -name '*.cdx.json' -printf '%f\n'; } | sort | xargs -d '\n' sha256sum)
+  (cd "$dist" && printf '%s\n' "${files[@]##*/}" | sort | xargs -d '\n' sha256sum)
 }
 
 # --test signs a build of a tree that is not committed. Such a signature is not for publishing.

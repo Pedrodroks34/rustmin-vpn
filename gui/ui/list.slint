@@ -19,6 +19,11 @@ component PeerMenu inherits ContextMenuArea {
             enabled: false;
         }
         MenuSeparator { }
+        MenuItem {
+            title: @tr("Send a message");
+            enabled: Ui.identity.live;
+            activated => { Ui.open-private-chat(entry.rid); }
+        }
         if entry.can-connect: MenuItem {
             title: @tr("Connect");
             enabled: entry.command == 0;
@@ -90,6 +95,11 @@ component NetworkMenu inherits ContextMenuArea {
     width: 0;
     height: 0;
     Menu {
+        MenuItem {
+            title: @tr("Open chat");
+            enabled: Ui.identity.live;
+            activated => { Ui.open-network-chat(entry.network); }
+        }
         MenuItem {
             title: @tr("Copy network name");
             activated => { Ui.copy-text(entry.network); }

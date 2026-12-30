@@ -78,6 +78,7 @@ async fn poll(config: &PollConfig, events: &mut VecDeque<String>) -> DaemonSnaps
         own_name,
         broker_rtt_us,
         vpn,
+        mut chats,
     }) = result
     else {
         let (availability, reason) = match result {
@@ -205,6 +206,17 @@ async fn poll(config: &PollConfig, events: &mut VecDeque<String>) -> DaemonSnaps
             .collect()
     };
     name_apart(&mut networks);
+    for chat in &mut chats {
+        // The same name as in the list of the networks, where a number tells two apart.
+        let network = networks
+            .iter()
+            .find(|n| n.nid.is_some() && n.nid == chat.nid);
+        chat.name = match network {
+            Some(network) => network.name.clone(),
+            None => super::format::display_name(&chat.name),
+        };
+    }
+    chats.sort_by_cached_key(|chat| (chat.rid.is_some(), chat.name.to_lowercase(), chat.id));
 
     DaemonSnapshot {
         availability: DaemonAvailability::Ready,
@@ -227,6 +239,7 @@ async fn poll(config: &PollConfig, events: &mut VecDeque<String>) -> DaemonSnaps
         rtt_broker_us: broker_rtt_us,
         transport_control: vpn.is_some(),
         vpn: vpn.unwrap_or_default(),
+        chats,
     }
 }
 

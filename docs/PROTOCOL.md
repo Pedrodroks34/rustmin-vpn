@@ -51,6 +51,8 @@ The first record of a message holds the operation number. The first group was us
 | 39, 40, 42 | both | join a network: request, password proof steps, approval |
 | 52, 37 | client, server | management request and its answer. Leave and the change of the device name are confirmed |
 | 38, 41 | server | list of networks and members, changes to it |
+| 48, 47 | client, server | chat command and its answer |
+| 48 | server | chat events |
 | 11 | server | offer to connect to a peer, with a secret for that connection |
 | 2, 6 | client, server | TCP addresses to try |
 | 28, 29 | client, server | UDP addresses to try |
@@ -71,6 +73,20 @@ The first record of a message holds the operation number. The first group was us
 - Action 10 of operation 52 changes the name. The request holds the action, the request number, the context number and the name, and no network. The answer repeats the action and both numbers.
 - The official program accepts 1 to 64 UTF-16 units (B). This client has the same limit.
 - The other members get operation 41 with a record `0x132D` that holds the device number and the new name. A later login shows the new name too.
+
+### Chat (O, B)
+
+The exchange was made with the official service between two devices with this client. The names of the types come from the official window (B).
+
+- Each network in the list of operation 38 has a chat number `0x02000381`. A private chat is a record `0x1347` with the chat number and the record of the other device. The first `0x02000383` in both is the newest message. The meaning of further ones is not known.
+- The client sends operation 48 with a record `0x1348`: request number, context number and a record `0x1352` with the type `0x01000380` and its fields.
+- This client uses type 0 to open a private chat with a device number, type 2 to send a text with a local number that is not zero, and type 9 to get messages. Type 9 has the chat, a message number, a direction (0 for older) and a flag that includes that message. An answer has at most 100 messages, in ascending order.
+- The answer is operation 47 with a record `0x1349`: both numbers, an error (0 means success) and a record `0x1351` with the result. The errors 1033 (muted) and 1037 (maintenance) are known from the program only (B).
+- Events come in operation 48 with a record `0x134C`: messages `0x1346`, a new private chat `0x1347`, a chat that ended `0x1357`. The sender gets an event for its own message too.
+- A message has the chat, a kind, its number, the author, flags and the text in UTF-8 with a zero at the end. A second message number is the one that it answers. Kind 0 is a text, 1 is the beginning of a chat, 138 and 139 say that somebody joined or left the network. The lowest flag means deleted. A field `0x04000389` is there after a change or deletion.
+- The time of a message is in its number: the number divided by 2²² gives milliseconds since 1 January 2022 (UTC).
+- Change (type 3), deletion (type 4), the status "read" (type 10) and the sign that somebody is typing (type 11) worked in a test program. This client does not send them.
+- The limit of 4000 UTF-16 units for a text is the one of the official window (B).
 
 ### Peer connection (O)
 
@@ -111,6 +127,9 @@ The official service calls it UES. The client sends a 20-byte request, in the st
 - Whether every member, also an offline one, is always in the network list.
 - Whether the service sends a new full list in the middle of a session.
 - The layout of the public network search as the current service uses it.
+- How the service remembers which chat messages were read. The status "read" in the chat of a network changed nothing in the list of the next login.
+- One field of operation 49, which asks for the names of devices. Without it the service ended the session. This client does not use the operation, so the author of an old message who left the networks has no name.
+- The chat types that mute, ignore and report.
 - The behaviour of versions of the Windows client that were not tested.
 - Whether the official Windows client can start a connection to this client through the relay. In the official runs over the relay, this client started it.
 

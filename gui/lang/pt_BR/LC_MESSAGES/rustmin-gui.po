@@ -432,10 +432,10 @@ msgstr "Fechar a janela mantém o app e a VPN rodando em segundo plano."
 msgid "Notifications"
 msgstr "Notificações"
 
-msgid "Desktop notifications for connection changes"
-msgstr "Notificações na área de trabalho para mudanças de conexão"
+msgid "Desktop notifications"
+msgstr "Notificações na área de trabalho"
 
-msgid "Members connected or lost, the VPN going off, and the service stopping."
+msgid "Members connected or lost, new chat messages, the VPN going off, and the service stopping."
 msgstr "Membros que conectam ou caem, a VPN desligando e o serviço parando."
 
 msgid "Members"
@@ -480,8 +480,8 @@ msgstr "Cliente Linux independente. Não é feito, endossado nem suportado pela 
 msgid "License: GPL-3.0-only"
 msgstr "Licença: GPL-3.0-only"
 
-msgid "Networks, Activity, Settings"
-msgstr "Redes, Atividade, Ajustes"
+msgid "Networks, Chat, Activity, Settings"
+msgstr "Redes, Chat, Atividade, Ajustes"
 
 msgid "Search members"
 msgstr "Buscar membros"
@@ -557,3 +557,63 @@ msgstr "Os membros das suas redes veem este nome."
 
 msgid "Turn the VPN on first"
 msgstr "Ligue a VPN primeiro"
+
+msgid "Chat"
+msgstr "Chat"
+
+msgid "Chat ({})"
+msgstr "Chat ({})"
+
+msgid "Chats"
+msgstr "Conversas"
+
+msgid "Private chat"
+msgstr "Conversa particular"
+
+msgid "Network chat"
+msgstr "Chat da rede"
+
+msgid "new messages"
+msgstr "mensagens novas"
+
+msgid "Copy message"
+msgstr "Copiar mensagem"
+
+msgid "Messages"
+msgstr "Mensagens"
+
+msgid "Loading…"
+msgstr "Carregando…"
+
+msgid "Load earlier messages"
+msgstr "Carregar mensagens anteriores"
+
+msgid "No chats yet. Each network has its chat, and a member has one in its menu."
+msgstr "Nenhuma conversa ainda. Cada rede tem o seu chat, e um membro tem o dele no próprio menu."
+
+msgid "The chats appear after the connection to the server."
+msgstr "As conversas aparecem depois da conexão com o servidor."
+
+msgid "Choose a chat."
+msgstr "Escolha uma conversa."
+
+msgid "No messages yet."
+msgstr "Nenhuma mensagem ainda."
+
+msgid "Try again"
+msgstr "Tentar de novo"
+
+msgid "Write a message"
+msgstr "Escreva uma mensagem"
+
+msgid "Sending…"
+msgstr "Enviando…"
+
+msgid "Send"
+msgstr "Enviar"
+
+msgid "Send a message"
+msgstr "Enviar mensagem"
+
+msgid "Open chat"
+msgstr "Abrir o chat"

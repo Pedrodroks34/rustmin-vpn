@@ -3,7 +3,7 @@ slint::include_modules!();
 use rustmin_gui::artwork::{self, Artwork};
 use rustmin_gui::backend::client::{send_once, ClientError};
 use rustmin_gui::backend::config::resolve;
-use rustmin_gui::backend::format::display_name;
+use rustmin_gui::backend::format::{display_name, strip_display_controls};
 use rustmin_gui::backend::poller::{poll_once, PollConfig};
 use rustmin_gui::backend::types::{DaemonSnapshot, Network};
 use rustmin_gui::backend::wire::{IpcCommand, IpcResponse, TransportMode};
@@ -50,6 +50,8 @@ const MAX_FOLDS: usize = 1024;
 /// Fewer samples make a line that looks like a trend and is none.
 const MIN_LINE_SAMPLES: usize = 12;
 
+mod chat;
+
 // The elements of the window have names only in a build for debugging.
 #[cfg(all(test, debug_assertions))]
 mod window_tests;
@@ -71,6 +73,7 @@ mod page {
     pub const NETWORKS: i32 = 0;
     pub const ACTIVITY: i32 = 1;
     pub const SETTINGS: i32 = 2;
+    pub const CHAT: i32 = 3;
 }
 
 /// The socket in use. The number changes with it, so that a late answer of the service before
@@ -99,6 +102,11 @@ enum WorkerMessage {
         result: Result<Duration, latency::PingFailure>,
         timestamp: SystemTime,
         instant: Instant,
+        endpoint: u64,
+    },
+    Chat {
+        request: chat::Request,
+        answer: chat::Answer,
         endpoint: u64,
     },
     Show,
@@ -149,6 +157,7 @@ enum Job {
     Command(WorkerRequest, IpcCommand),
     /// Off and on again.
     PowerCycle(Arc<PowerCycle>),
+    Chat(chat::Request),
 }
 
 /// The VPN is being turned off and on again, and only this program knows the second half. The
@@ -269,8 +278,17 @@ fn may_be_off(answer: &Result<(), Failure>) -> bool {
     }
 }
 
-async fn run_job(path: &str, job: Job) -> (WorkerRequest, Result<(), Failure>) {
-    match job {
+async fn run_job(endpoint: &Endpoint, job: Job) -> WorkerMessage {
+    let path = &endpoint.path;
+    let (request, result) = match job {
+        Job::Chat(request) => {
+            let answer = chat::ask(path, &request).await;
+            return WorkerMessage::Chat {
+                request,
+                answer,
+                endpoint: endpoint.number,
+            };
+        }
         // The command can hold a password. It is gone when this ends.
         Job::Command(request, command) => (request, ask(path, &command).await),
         Job::PowerCycle(cycle) => {
@@ -301,6 +319,12 @@ async fn run_job(path: &str, job: Job) -> (WorkerRequest, Result<(), Failure>) {
             };
             (request, result)
         }
+    };
+    WorkerMessage::Response {
+        request,
+        result,
+        answered_at: Instant::now(),
+        endpoint: endpoint.number,
     }
 }
 
@@ -315,13 +339,7 @@ fn outside(
             let channel = channel.clone();
             let wake = wake.clone();
             runtime.spawn(async move {
-                let (request, result) = run_job(&endpoint.path, job).await;
-                channel.send(WorkerMessage::Response {
-                    request,
-                    result,
-                    answered_at: Instant::now(),
-                    endpoint: endpoint.number,
-                });
+                channel.send(run_job(&endpoint, job).await);
                 wake.notify_one();
             });
         }),
@@ -350,6 +368,18 @@ fn local_time(timestamp: SystemTime) -> (String, String, (i32, i32, i32)) {
         tm.tm_year + 1900
     );
     (time_text, date, (tm.tm_year, tm.tm_mon, tm.tm_mday))
+}
+
+fn day_text(language: Language, timestamp: SystemTime) -> String {
+    let now = SystemTime::now();
+    let (_, date, day) = local_time(timestamp);
+    if day == local_time(now).2 {
+        pick(language, "Today", "Hoje").to_string()
+    } else if day == local_time(now - Duration::from_secs(86_400)).2 {
+        pick(language, "Yesterday", "Ontem").to_string()
+    } else {
+        date
+    }
 }
 
 fn sparkline(values: &[f64], capacity: usize) -> String {
@@ -498,6 +528,8 @@ struct Models {
     labels: Rc<VecModel<GraphLabel>>,
     themes: Rc<VecModel<ThemePreview>>,
     peer_networks: Rc<VecModel<SharedString>>,
+    chat_rows: Rc<VecModel<ChatRow>>,
+    chat_lines: Rc<VecModel<ChatLine>>,
 }
 
 /// A network command that got no answer in time. The list of networks shows how it ended.
@@ -574,6 +606,7 @@ struct Controller {
     graph_key: Vec<u64>,
     graph_version: i32,
     models: Models,
+    chat: chat::ChatPage,
     toast: slint::Timer,
     dialog: DialogState,
     dialog_number: u64,
@@ -594,6 +627,8 @@ impl Controller {
             labels: Rc::new(VecModel::default()),
             themes: Rc::new(VecModel::default()),
             peer_networks: Rc::new(VecModel::default()),
+            chat_rows: Rc::new(VecModel::default()),
+            chat_lines: Rc::new(VecModel::default()),
         };
         {
             let ui = parts.main_window.global::<Ui>();
@@ -603,6 +638,8 @@ impl Controller {
             ui.set_graph_nodes(ModelRc::from(models.nodes.clone()));
             ui.set_graph_labels(ModelRc::from(models.labels.clone()));
             ui.set_themes(ModelRc::from(models.themes.clone()));
+            ui.set_chat_rows(ModelRc::from(models.chat_rows.clone()));
+            ui.set_chat_lines(ModelRc::from(models.chat_lines.clone()));
             ui.set_version(env!("CARGO_PKG_VERSION").into());
             ui.set_mode(i32::from(parts.prefs.mode == WindowMode::Compact));
         }
@@ -653,6 +690,7 @@ impl Controller {
             graph_key: Vec::new(),
             graph_version: 0,
             models,
+            chat: chat::ChatPage::default(),
             toast: slint::Timer::default(),
             dialog: DialogState::default(),
             dialog_number: 0,
@@ -735,6 +773,15 @@ impl Controller {
                         self.receive_latency(rid, result, timestamp, instant);
                     }
                 }
+                WorkerMessage::Chat {
+                    request,
+                    answer,
+                    endpoint,
+                } => {
+                    if endpoint == self.endpoint_number {
+                        self.receive_chat(request, answer);
+                    }
+                }
                 WorkerMessage::Show => self.show_window(),
                 WorkerMessage::TrayProbe(registered) => {
                     self.set_tray_availability(TrayAvailability::after_probe(registered));
@@ -807,6 +854,7 @@ impl Controller {
         }
         self.notify_events();
         self.refresh();
+        self.follow_chats();
         self.settle_undecided();
     }
 
@@ -1695,6 +1743,8 @@ impl Controller {
             self.busy_networks.clear();
             self.known_name = None;
             self.measuring.clear();
+            self.chat = chat::ChatPage::default();
+            self.ui().set_chat_draft(SharedString::new());
         }
         self.save_preferences();
         self.apply_preferences_to_ui();
@@ -1748,7 +1798,10 @@ impl Controller {
             if page == page::ACTIVITY || (page == page::NETWORKS && beside_list) {
                 self.render_graph(&view);
             }
-            if page != page::SETTINGS {
+            if page == page::CHAT {
+                self.render_chat();
+            }
+            if page == page::NETWORKS || page == page::ACTIVITY {
                 self.render_metrics(&view);
                 self.render_activity(page);
             }
@@ -2166,9 +2219,6 @@ impl Controller {
             return;
         }
         let language = self.language();
-        let now = SystemTime::now();
-        let today = local_time(now).2;
-        let yesterday = local_time(now - Duration::from_secs(86_400)).2;
         let mut activity = Vec::new();
         let mut previous_day = None;
         for e in self.presenter.events_since(self.activity_since).rev() {
@@ -2182,15 +2232,11 @@ impl Controller {
             if !matches_filter {
                 continue;
             }
-            let (_, date, day) = local_time(e.timestamp);
+            let day = local_time(e.timestamp).2;
             let separator = if previous_day == Some(day) {
                 String::new()
-            } else if day == today {
-                pick(language, "Today", "Hoje").to_string()
-            } else if day == yesterday {
-                pick(language, "Yesterday", "Ontem").to_string()
             } else {
-                date
+                day_text(language, e.timestamp)
             };
             previous_day = Some(day);
             activity.push(self.activity_item(e, separator));
@@ -2414,7 +2460,8 @@ impl Controller {
 
     fn show_copied(&mut self, content: &str) {
         let what = self.text("Copied", "Copiado");
-        self.show_toast(format!("{what}: {content}"), 3);
+        // A message of a chat can be long.
+        self.show_toast(format!("{what}: {}", display_name(content)), 3);
     }
 
     /// Wayland gives the clipboard only to the window with the keyboard, and a click in the tray
@@ -2602,6 +2649,8 @@ impl Controller {
         } else {
             self.render();
         }
+        self.read_chat();
+        self.render_chat();
     }
 
     fn quit(&mut self) {
@@ -2683,6 +2732,12 @@ fn register_callbacks(main_window: &MainWindow) {
             with_rid(&rid, |c, rid| c.choose_transport(rid, *mode));
         }
     });
+    ui.on_open_chat(|id| with_rid(&id, Controller::open_chat));
+    ui.on_open_private_chat(|rid| with_rid(&rid, Controller::open_private_chat));
+    ui.on_open_network_chat(|name| with_controller(|c| c.open_network_chat(&name)));
+    ui.on_chat_older(|| with_controller(Controller::read_older));
+    ui.on_chat_retry(|| with_controller(Controller::retry_chat));
+    ui.on_chat_send(|text| with_controller(|c| c.send_chat(&text)));
     ui.on_confirm_transport(|| {
         with_controller(|c| {
             if c.dialog.kind != dialog_kind::TRANSPORT {

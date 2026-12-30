@@ -83,6 +83,27 @@ fn every_gui_command_serializes_to_the_pinned_json() {
             0x0412,
         ),
         (
+            IpcCommand::ReadChat {
+                chat: 8,
+                older: true,
+            },
+            r#"{"ReadChat":{"chat":8,"older":true}}"#,
+            0x0413,
+        ),
+        (
+            IpcCommand::SendChatMessage {
+                chat: 8,
+                text: "hi".into(),
+            },
+            r#"{"SendChatMessage":{"chat":8,"text":"hi"}}"#,
+            0x0414,
+        ),
+        (
+            IpcCommand::OpenPrivateChat { rid: 5 },
+            r#"{"OpenPrivateChat":{"rid":5}}"#,
+            0x0415,
+        ),
+        (
             IpcCommand::PeerDetail { rid: 5 },
             r#"{"PeerDetail":{"rid":5}}"#,
             0x0408,
@@ -144,7 +165,7 @@ fn round_trip(json: &str) -> IpcResponse {
     decoded
 }
 
-const PRESENCE_SNAPSHOT: &str = r#"{"PresenceSnapshot":{"control_session":"SessionActive","active_network":"bench","active_network_id":11,"network_ids":{"bench":11},"memberships":[{"name":"bench","nid":"0b","id":11,"peers":[7]}],"powered":true,"peers":[{"rid":7,"name":"peer-7","vip":"26.1.2.3","listed":true,"presence":"online","channel":"authenticated","route":"ENET","traffic":{"rx_bytes":10,"tx_bytes":20},"last_error":null,"rtt_us":31000,"connected_ms":5000,"policy":{"mode":"enet","paused":false,"dialing":false,"failures":0,"retry_in_ms":null,"measurements":[{"transport":"ENET","rtt_us":30000,"early_losses":0}]}}],"virtual_ip":"26.0.0.1","virtual_mac":[2,26,1,2,3,4],"networks":["bench"],"plano":{"quadros_lidos":1,"quadros_escritos":2,"quadros_despachados":3,"quadros_invalidos":4},"own_rid":99,"own_name":"me","broker_rtt_us":1500,"vpn":{"enabled":true,"control":"online","error":null}}}"#;
+const PRESENCE_SNAPSHOT: &str = r#"{"PresenceSnapshot":{"control_session":"SessionActive","active_network":"bench","active_network_id":11,"network_ids":{"bench":11},"memberships":[{"name":"bench","nid":"0b","id":11,"peers":[7]}],"powered":true,"peers":[{"rid":7,"name":"peer-7","vip":"26.1.2.3","listed":true,"presence":"online","channel":"authenticated","route":"ENET","traffic":{"rx_bytes":10,"tx_bytes":20},"last_error":null,"rtt_us":31000,"connected_ms":5000,"policy":{"mode":"enet","paused":false,"dialing":false,"failures":0,"retry_in_ms":null,"measurements":[{"transport":"ENET","rtt_us":30000,"early_losses":0}]}}],"virtual_ip":"26.0.0.1","virtual_mac":[2,26,1,2,3,4],"networks":["bench"],"plano":{"quadros_lidos":1,"quadros_escritos":2,"quadros_despachados":3,"quadros_invalidos":4},"own_rid":99,"own_name":"me","broker_rtt_us":1500,"vpn":{"enabled":true,"control":"online","error":null},"chats":[{"id":8,"name":"bench","nid":"0b","rid":null,"unread":true,"revision":2}]}}"#;
 
 #[test]
 fn presence_snapshot_keys_are_pinned() {
@@ -219,6 +240,9 @@ fn simple_responses_round_trip() {
         r#"{"NodeAddress":{"virtual_ip":"26.0.0.1","virtual_mac":[1,2,3,4,5,6],"plane_operational":true}}"#,
     );
     round_trip(r#"{"NetworkList":{"networks":["a"]}}"#);
+    round_trip(
+        r#"{"ChatMessages":{"chat":8,"more":true,"revision":2,"messages":[{"id":9,"sent_ms":1640995200000,"author":5,"own":false,"name":"peer","kind":"text","text":"hi","reply_to":8,"edited":true,"deleted":false}]}}"#,
+    );
     round_trip(r#"{"NetworkActionResult":{"success":true,"message":"m","network_id":5}}"#);
     round_trip(r#"{"NetworkSearchResults":{"networks":[{"name":"a"}],"next_cursor":4}}"#);
     round_trip(r#"{"PeerList":{"peers":[1,2]}}"#);

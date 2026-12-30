@@ -132,6 +132,7 @@ fn msg_snapshot(e: &BrokerState, extra_networks: &[(&str, [u8; 16])]) -> Vec<u8>
             enc.guid(TAG_NID, nid).unwrap();
             enc.text(TAG_NETWORK_NAME, name).unwrap();
             enc.int32(TAG_ROLE, 0).unwrap();
+            e.chat.list_network(&mut enc, nid);
             enc.close().unwrap();
         }
     }
@@ -276,6 +277,7 @@ struct BrokerState {
     mute: bool,
     rename: RenameMode,
     renames: Vec<String>,
+    chat: control_hardening_tests::chat_tests::ChatServer,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -528,6 +530,12 @@ fn serve(
                 rename_on_broker(&mut s, &msg, &state)?
             }
             Some(52) => leave_on_broker(&mut s, &msg, id, &state)?,
+            Some(48) => {
+                let answers = state.lock().unwrap().chat.answer(&msg);
+                for answer in answers {
+                    s.send(&answer)?;
+                }
+            }
             _ => {}
         }
     }

@@ -13,7 +13,7 @@ Rustmin VPN is an independent project. It is not made, endorsed or supported by 
 
 ## Status
 
-1.0.1 is the current version. The [changelog](CHANGELOG.md) says what changed. The packages are on the [release page](https://github.com/Pedrodroks34/rustmin-vpn/releases), or you can build them from source.
+1.1.0 is the current version. The [changelog](CHANGELOG.md) says what changed. The packages are on the [release page](https://github.com/Pedrodroks34/rustmin-vpn/releases), or you can build them from source.
 
 The version number is not a promise of security or of long-term stability. **No independent person has audited the program.** The cryptography had a source review with AI assistance only, and no run of several hours was made with these programs.
 
@@ -30,6 +30,7 @@ These functions were confirmed with the official service and the official Window
 
 The program also has:
 
+- the chat of each network and private chats. They work with the official service and were not tested with the official Windows client;
 - a background service that runs without root and with a single system capability;
 - a graphical interface with a Full and a Compact mode, a tray icon and seven themes;
 - a command line for basic control;
@@ -45,7 +46,7 @@ The program also has:
 
 | Item | Tested |
 |---|---|
-| Processor | x86_64 only |
+| Processor | x86_64. There are packages for arm64 (aarch64) too, tested in an emulator only |
 | System | Arch Linux, CachyOS, Debian 12 and 13, Ubuntu 24.04 and 26.04, Fedora 44 and 45, all with systemd |
 | Desktop | KDE Plasma and GNOME on Wayland, and Xfce on X11. Other desktops, Wayland compositors and window managers were not tested |
 | Interface language | Brazilian Portuguese (default) and English |
@@ -84,6 +85,7 @@ If the service fails five times in a minute, systemd stops trying. See [Troubles
 - Network passwords are kept in memory only. You need them only to join a network.
 - Only IPv4 works inside the VPN.
 - Public network search and member administration are not available.
+- In the chat you can write and read. Your own messages cannot be changed, deleted or sent as a reply, and members cannot be ignored or muted.
 - Games and other programs are mostly untested.
 - No run of several hours was made with these programs. The longest recorded run, with an older package, took about three hours over direct TCP only.
 - The packages are not signed. `SHA256SUMS` finds a damaged download, but does not prove who made it.

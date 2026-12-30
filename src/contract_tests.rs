@@ -1,9 +1,9 @@
 use crate::client::control_flow::{load_identity, save_identity};
 use crate::client::identity::DeviceIdentity;
 use crate::daemon::ipc::{
-    AttemptSummary, Channel, ControlPhase, IpcCommand, IpcResponse, Membership, NetworkAction,
-    NetworkInfo, PeerPolicy, PeerTraffic, Presence, PresencePeer, TransportMeasurement,
-    TransportMode, VpnState,
+    AttemptSummary, Channel, ChatEntry, ChatEntryKind, ChatSummary, ControlPhase, IpcCommand,
+    IpcResponse, Membership, NetworkAction, NetworkInfo, PeerPolicy, PeerTraffic, Presence,
+    PresencePeer, TransportMeasurement, TransportMode, VpnState,
 };
 use crate::datapath::PeerLinkSnapshot;
 use std::collections::BTreeMap;
@@ -113,6 +113,15 @@ fn command_samples() -> Vec<IpcCommand> {
         IpcCommand::RenameDevice {
             name: "new name".to_string(),
         },
+        IpcCommand::ReadChat {
+            chat: 8,
+            older: true,
+        },
+        IpcCommand::SendChatMessage {
+            chat: 8,
+            text: "hi".to_string(),
+        },
+        IpcCommand::OpenPrivateChat { rid: 5 },
     ]
 }
 
@@ -189,6 +198,31 @@ fn response_samples() -> Vec<IpcResponse> {
                 control: ControlPhase::Online,
                 error: Some("x".to_string()),
             },
+            chats: vec![ChatSummary {
+                id: 8,
+                name: "net".to_string(),
+                nid: Some("00ff".to_string()),
+                rid: None,
+                unread: true,
+                revision: 2,
+            }],
+        },
+        IpcResponse::ChatMessages {
+            chat: 8,
+            more: true,
+            revision: 2,
+            messages: vec![ChatEntry {
+                id: 9,
+                sent_ms: 1_640_995_200_000,
+                author: 5,
+                own: false,
+                name: Some("peer".to_string()),
+                kind: ChatEntryKind::Text,
+                text: "hi".to_string(),
+                reply_to: Some(8),
+                edited: true,
+                deleted: false,
+            }],
         },
         IpcResponse::NetworkList {
             networks: vec!["net".to_string()],
@@ -288,13 +322,17 @@ const COMMAND_JSON: &[&str] = &[
     r#"{"PeerDetail":{"rid":5}}"#,
     r#"{"SetPeerTransport":{"rid":5,"mode":"enet"}}"#,
     r#"{"RenameDevice":{"name":"new name"}}"#,
+    r#"{"ReadChat":{"chat":8,"older":true}}"#,
+    r#"{"SendChatMessage":{"chat":8,"text":"hi"}}"#,
+    r#"{"OpenPrivateChat":{"rid":5}}"#,
 ];
 
 const RESPONSE_JSON: &[&str] = &[
     r#"{"Success":{"message":"ok"}}"#,
     r#"{"Error":{"code":4,"message":"bad"}}"#,
     r#"{"Status":{"connected":true,"virtual_ip":"26.1.2.3","active_network":null,"peers_online":2,"control_session":"SessionActive"}}"#,
-    r#"{"PresenceSnapshot":{"powered":true,"control_session":"SessionActive","active_network":"net","active_network_id":77,"network_ids":{"net":77},"memberships":[{"name":"net","nid":"00ff","id":77,"peers":[5]}],"networks":["net"],"peers":[{"rid":5,"name":"peer","vip":"26.0.0.5","listed":true,"presence":"online","channel":"authenticated","route":"ENET","traffic":{"rx_bytes":1,"tx_bytes":2},"last_error":null,"rtt_us":1500,"connected_ms":60000,"policy":{"mode":"automatic","paused":true,"dialing":true,"failures":2,"retry_in_ms":3000,"measurements":[{"transport":"ENET","rtt_us":1500,"spread_us":200,"samples":8,"age_ms":10,"early_losses":1}]}}],"virtual_ip":"26.1.2.3","virtual_mac":[2,0,0,0,0,1],"plano":{"quadros_lidos":1},"own_rid":1717,"own_name":"me","broker_rtt_us":900,"vpn":{"enabled":true,"control":"online","error":"x"}}}"#,
+    r#"{"PresenceSnapshot":{"powered":true,"control_session":"SessionActive","active_network":"net","active_network_id":77,"network_ids":{"net":77},"memberships":[{"name":"net","nid":"00ff","id":77,"peers":[5]}],"networks":["net"],"peers":[{"rid":5,"name":"peer","vip":"26.0.0.5","listed":true,"presence":"online","channel":"authenticated","route":"ENET","traffic":{"rx_bytes":1,"tx_bytes":2},"last_error":null,"rtt_us":1500,"connected_ms":60000,"policy":{"mode":"automatic","paused":true,"dialing":true,"failures":2,"retry_in_ms":3000,"measurements":[{"transport":"ENET","rtt_us":1500,"spread_us":200,"samples":8,"age_ms":10,"early_losses":1}]}}],"virtual_ip":"26.1.2.3","virtual_mac":[2,0,0,0,0,1],"plano":{"quadros_lidos":1},"own_rid":1717,"own_name":"me","broker_rtt_us":900,"vpn":{"enabled":true,"control":"online","error":"x"},"chats":[{"id":8,"name":"net","nid":"00ff","rid":null,"unread":true,"revision":2}]}}"#,
+    r#"{"ChatMessages":{"chat":8,"more":true,"revision":2,"messages":[{"id":9,"sent_ms":1640995200000,"author":5,"own":false,"name":"peer","kind":"text","text":"hi","reply_to":8,"edited":true,"deleted":false}]}}"#,
     r#"{"NetworkList":{"networks":["net"]}}"#,
     r#"{"NodeInfo":{"node_id":9,"virtual_ip":null,"online":false}}"#,
     r#"{"NetworkSearchResults":{"networks":[{"nid":3,"name":"net","network_type":"public","member_count":4,"role":"member"}],"next_cursor":8}}"#,
@@ -382,6 +420,10 @@ rustmin config [generate:-]
 rustmin join [network:n password-stdin:- password:p]
 rustmin join-session [data-dir:- initiate:- network:n peer:- tap-fd:-]
 rustmin rename [-:-]
+rustmin chat []
+rustmin chat list []
+rustmin chat read [-:- older:-]
+rustmin chat send [-:- -:-]
 rustmin leave [network:n]
 rustmin list []
 rustmin start [data-dir:- enet-only:- peer:- tap-fd:-]

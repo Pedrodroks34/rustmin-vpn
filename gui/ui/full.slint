@@ -91,6 +91,7 @@ export component Header inherits Rectangle {
             accessible-role: tab-list;
             accessible-label: @tr("Pages");
             PageTab { label: @tr("Networks"); page: 0; }
+            PageTab { label: Ui.chat-unread > 0 ? @tr("Chat ({})", Ui.chat-unread) : @tr("Chat"); page: 3; }
             PageTab { label: @tr("Activity"); page: 1; }
             PageTab { label: @tr("Settings"); page: 2; }
         }
@@ -423,6 +424,16 @@ component PeerDetailsView inherits VerticalLayout {
                 wrap: word-wrap;
                 min-width: 0px;
                 horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: start;
+                IconButton {
+                    side: 24px;
+                    glyph: Icons.chat;
+                    hint: @tr("Send a message");
+                    is-enabled: Ui.identity.live;
+                    clicked => { Ui.open-private-chat(Ui.detail.rid); }
+                }
             }
             VerticalLayout {
                 alignment: start;

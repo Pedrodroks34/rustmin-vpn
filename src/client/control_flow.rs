@@ -1,5 +1,6 @@
 use crate::client::identity::DeviceIdentity;
 use crate::client::interrupt::{ControlStreams, RegisteredStream};
+use crate::protocol::chat::{ChatCommand, ChatReply};
 use crate::protocol::control::{
     build_login_payload, ClientOp, CloseReason, JoinContinuation, JoinRequest, JoinStatus,
     NetworkActionCode, NetworkChange, NetworkResponse, NewConnection, PublicNetworks,
@@ -228,6 +229,17 @@ impl ControlSession {
                 if matches!(msg, ServerMessage::Heartbeat(_)) {
                     self.heartbeats_due = self.heartbeats_due.saturating_sub(1);
                 }
+                if matches!(
+                    msg,
+                    ServerMessage::Networks(_)
+                        | ServerMessage::NetworksChanges(_)
+                        | ServerMessage::NetworkResponse(_)
+                ) {
+                    let chats = crate::protocol::chat::listed_chats(&plaintext);
+                    if !chats.is_empty() {
+                        self.push_pending(ServerMessage::Chats(chats))?;
+                    }
+                }
                 Ok(msg)
             }
             Err(e) if ServerMessage::carries_membership(&plaintext) => {
@@ -411,6 +423,9 @@ impl ControlSession {
                 | ServerMessage::MappedEndpoint(_)
                 | ServerMessage::RelayOffer(_)
                 | ServerMessage::UdpCandidates(_)
+                | ServerMessage::ChatReply(_)
+                | ServerMessage::ChatEvents(_)
+                | ServerMessage::Chats(_)
                 | ServerMessage::Unknown(_) => {}
             }
         }
@@ -609,6 +624,34 @@ impl ControlSession {
                 }
             }
             self.process_message(message)?;
+        }
+        Err(ControlFlowError::Session(
+            "timeout while waiting for the confirmation".into(),
+        ))
+    }
+
+    pub(crate) fn chat(
+        &mut self,
+        command: &ChatCommand,
+        request_id: u64,
+        context: u32,
+        window: Duration,
+    ) -> Result<ChatReply, ControlFlowError> {
+        let payload = command
+            .encode(request_id, context)
+            .map_err(|error| ControlFlowError::Session(error.to_string()))?;
+        self.send_broker(&payload)?;
+        let start = std::time::Instant::now();
+        while start.elapsed() < window {
+            if !self.wait_readable(Duration::from_millis(100)) {
+                continue;
+            }
+            match self.receive_message()? {
+                ServerMessage::ChatReply(reply) if reply.answers(command, request_id, context) => {
+                    return Ok(reply);
+                }
+                other => self.process_message(other)?,
+            }
         }
         Err(ControlFlowError::Session(
             "timeout while waiting for the confirmation".into(),

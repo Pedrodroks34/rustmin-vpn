@@ -130,7 +130,7 @@ pub(super) fn control_text(vpn: &VpnState) -> String {
 }
 
 /// A name chosen by another person must not select a peer when it is not unique.
-fn find<'a>(peers: &'a [PresencePeer], wanted: &str) -> crate::Result<&'a PresencePeer> {
+pub(super) fn find<'a>(peers: &'a [PresencePeer], wanted: &str) -> crate::Result<&'a PresencePeer> {
     let rid = wanted.parse::<u64>().ok();
     if let Some(peer) = peers
         .iter()

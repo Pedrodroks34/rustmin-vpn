@@ -30,6 +30,9 @@ pub const CMD_CONNECT_PEER_VIA_BROKER: u16 = 0x0409;
 pub const CMD_PRESENCE_SNAPSHOT: u16 = 0x0410;
 pub const CMD_SET_PEER_TRANSPORT: u16 = 0x0411;
 pub const CMD_RENAME_DEVICE: u16 = 0x0412;
+pub const CMD_READ_CHAT: u16 = 0x0413;
+pub const CMD_SEND_CHAT_MESSAGE: u16 = 0x0414;
+pub const CMD_OPEN_PRIVATE_CHAT: u16 = 0x0415;
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IpcCommand {
@@ -86,6 +89,17 @@ pub enum IpcCommand {
     RenameDevice {
         name: String,
     },
+    ReadChat {
+        chat: u64,
+        older: bool,
+    },
+    SendChatMessage {
+        chat: u64,
+        text: String,
+    },
+    OpenPrivateChat {
+        rid: u64,
+    },
     #[serde(rename = "ConectarParViaBroker")]
     ConnectPeerViaBroker {
         rid: u64,
@@ -94,7 +108,7 @@ pub enum IpcCommand {
     DataPlaneStatus,
 }
 
-/// Only the kind: a command can hold a password.
+/// Only the kind: a command can hold a password or a private message.
 impl std::fmt::Debug for IpcCommand {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "IpcCommand({:#06x})", self.command_id())
@@ -125,6 +139,9 @@ impl IpcCommand {
             Self::ClosePeerLink { .. } => CMD_CLOSE_PEER_LINK,
             Self::SetPeerTransport { .. } => CMD_SET_PEER_TRANSPORT,
             Self::RenameDevice { .. } => CMD_RENAME_DEVICE,
+            Self::ReadChat { .. } => CMD_READ_CHAT,
+            Self::SendChatMessage { .. } => CMD_SEND_CHAT_MESSAGE,
+            Self::OpenPrivateChat { .. } => CMD_OPEN_PRIVATE_CHAT,
             Self::DataPlaneStatus => CMD_DATA_PLANE_STATUS,
         }
     }
@@ -151,6 +168,9 @@ impl IpcCommand {
             Self::ClosePeerLink { .. } => "DesconectarPar",
             Self::SetPeerTransport { .. } => "SetPeerTransport",
             Self::RenameDevice { .. } => "RenameDevice",
+            Self::ReadChat { .. } => "ReadChat",
+            Self::SendChatMessage { .. } => "SendChatMessage",
+            Self::OpenPrivateChat { .. } => "OpenPrivateChat",
             Self::DataPlaneStatus => "EstadoPlano",
         }
     }
@@ -275,6 +295,52 @@ pub enum ControlPhase {
     Replaced,
 }
 
+/// A chat of a network, with `nid`, or a private one, with `rid`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatSummary {
+    pub id: u64,
+    pub name: String,
+    pub nid: Option<String>,
+    pub rid: Option<u64>,
+    pub unread: bool,
+    /// Changes with every change of the messages.
+    pub revision: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatEntryKind {
+    Text,
+    Created,
+    Joined,
+    Left,
+    Other,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatEntry {
+    pub id: u64,
+    pub sent_ms: u64,
+    pub author: u64,
+    pub own: bool,
+    pub name: Option<String>,
+    pub kind: ChatEntryKind,
+    pub text: String,
+    pub reply_to: Option<u64>,
+    pub edited: bool,
+    pub deleted: bool,
+}
+
+/// The text is private.
+impl std::fmt::Debug for ChatEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ChatEntry")
+            .field(&self.id)
+            .field(&self.kind)
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeerTraffic {
     pub rx_bytes: u64,
@@ -333,6 +399,14 @@ pub enum IpcResponse {
         /// Missing in the answer of a daemon without transport control.
         #[serde(default)]
         vpn: Option<VpnState>,
+        #[serde(default)]
+        chats: Vec<ChatSummary>,
+    },
+    ChatMessages {
+        chat: u64,
+        more: bool,
+        revision: u64,
+        messages: Vec<ChatEntry>,
     },
     NodeInfo {
         node_id: u64,

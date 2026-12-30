@@ -2,10 +2,9 @@ Rustmin VPN is an unofficial, native Linux client that is compatible with Radmin
 
 ## New in @VERSION@
 
-- You can change the name of this device: in the window, open **Settings**, **This device**, **Change name**, or use `rustmin rename NAME`. The other members see it at once. The VPN must be on.
-- A new name of another member appears at once, not only after the next login.
-- The window and `rustmin` no longer tell a user who is already in the group `rustmin-vpn` to join it again. They say that a new login is needed.
-- Newer versions of the libraries.
+- **Chat.** Every network has a chat, and you can write to one member in private: open the page **Chat**, use **Send a message** in the menu of a member, or `rustmin chat`. The official service keeps the messages and can read them.
+- **arm64.** There are packages for Debian, Ubuntu and Fedora, and a portable archive. They were tested in an emulator and on the computers of GitHub, not on a computer of a user.
+- Ctrl+2 now opens the chat. Activity is Ctrl+3 and Settings is Ctrl+4.
 
 An installed version keeps its device, networks and settings in the update.
 
@@ -24,10 +23,12 @@ An installed version keeps its device, networks and settings in the update.
 | Debian 12 and 13, Ubuntu 24.04 and 26.04 | `rustmin-vpn_@FULL@_amd64.deb` |
 | Fedora 44 and 45 | `rustmin-vpn-@FULL@.fc44.x86_64.rpm` |
 | Other systems with systemd | `rustmin-vpn-@FULL@-linux-x86_64.tar.gz` |
+| Debian and Ubuntu on arm64 | `rustmin-vpn_@FULL@_arm64.deb` |
+| Fedora on arm64 | `rustmin-vpn-@FULL@.fc44.aarch64.rpm` |
+| Other systems with systemd on arm64 | `rustmin-vpn-@FULL@-linux-aarch64.tar.gz` |
 | Source of the packages | `rustmin-vpn-@VERSION@.tar.gz` |
-| List of the Rust crates (CycloneDX) | `rustmin.cdx.json`, `rustmin-gui.cdx.json` |
 
-Only x86_64. Check the download first:
+Most computers have an x86_64 processor. Check the download first:
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
@@ -41,6 +42,8 @@ sha256sum --ignore-missing -c SHA256SUMS
 | Debian, Ubuntu | `sudo apt install ./rustmin-vpn_@FULL@_amd64.deb` |
 | Fedora | `sudo dnf install ./rustmin-vpn-@FULL@.fc44.x86_64.rpm` |
 | Portable archive | `tar -xzf rustmin-vpn-@FULL@-linux-x86_64.tar.gz`, then `sudo ./install.sh` in its directory |
+
+On arm64, use the name of the file from the table above.
 
 Then give your user access, log out and in again, and start the service:
 
@@ -68,14 +71,16 @@ Your device identity and your settings stay. [Installation](https://github.com/P
 
 - Login, join and leave, and more than one network at the same time.
 - Direct connections over TCP and over UDP with ENET, and connections through the official relay.
+- The chat of a network and private chats, between two devices with this client.
 - Tray icon, themes, Portuguese and English.
 
-[Validation](https://github.com/Pedrodroks34/rustmin-vpn/blob/@TAG@/docs/VALIDATION.md) says what was tested with the official service and the official Windows client, with which package, and what was not. The tests with the official Windows client were made with 0.1.0-35. @VERSION@ was **not** tested with it: it has newer libraries and the changes above. Login, the member list and the change of the name were tested with the official service.
+[Validation](https://github.com/Pedrodroks34/rustmin-vpn/blob/@TAG@/docs/VALIDATION.md) says what was tested with the official service and the official Windows client, with which package, and what was not. The tests with the official Windows client were made with 0.1.0-35. @VERSION@ was **not** tested with it: it has newer libraries, the chat and other changes. Login, the member list, the change of the name and the chat were tested with the official service.
 
 ## Known limitations
 
 - Tested with one version of the official Windows client, 2.1.4952.2.
 - Only IPv4 works inside the VPN. There is no kill switch, no public network search and no member administration.
+- In the chat you cannot change, delete or quote a message, or ignore a member.
 - A connection that ends without a message, for example when a cable is pulled out, is noticed after about 65 seconds.
 - In the automatic mode, a connection over the relay needs at least 30 seconds to change to a direct one. After a young direct connection broke, the next direct attempt waits 10 minutes.
 - A connection that the Windows client started keeps its transport.

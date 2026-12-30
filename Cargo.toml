@@ -1,6 +1,6 @@
 [package]
 name = "rustmin-vpn"
-version = "1.0.1"
+version = "1.1.0"
 edition = "2021"
 description = "Unofficial native Linux client compatible with Radmin VPN"
 authors = ["Rustmin VPN project"]

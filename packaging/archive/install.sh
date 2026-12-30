@@ -11,7 +11,9 @@ fail() { echo "install.sh: $*" >&2; exit 1; }
 
 [ $# = 0 ] || fail "it takes no options. Usage: sudo ./install.sh"
 [ "$(id -u)" = 0 ] || fail "run it as root, for example with sudo"
-[ "$(uname -m)" = x86_64 ] || fail "this archive is for x86_64 only"
+# The processor of the archive is in the header of its programs.
+case $(uname -m) in x86_64) machine=003e ;; aarch64) machine=00b7 ;; *) machine=none ;; esac
+[ "$(od -An -tx2 -j18 -N2 "$here/files/bin/rustmin" | tr -d ' ')" = "$machine" ] || fail "this archive is for another processor than $(uname -m)"
 [ -d /run/systemd/system ] || fail "this system does not run systemd"
 command -v systemd-sysusers >/dev/null || fail "systemd-sysusers is missing"
 for file in /usr/bin/rustmin /usr/lib/systemd/system/rustmin-vpn.service /lib/systemd/system/rustmin-vpn.service; do

@@ -1,4 +1,4 @@
-import { ListRow, Metric, PeerDetails, ActivityItem, GraphNodeItem, GraphLabel, ThemePreview, Identity, StatusInfo, Notice, DialogState, ServiceProblem, Shortcut } from "types.slint";
+import { ListRow, Metric, PeerDetails, ActivityItem, GraphNodeItem, GraphLabel, ThemePreview, Identity, StatusInfo, Notice, DialogState, ServiceProblem, Shortcut, ChatRow, ChatLine, ChatState } from "types.slint";
 
 export global Ui {
     in-out property <int> mode;
@@ -58,7 +58,7 @@ export global Ui {
     in property <bool> tray-available;
     in property <DialogState> dialog;
     out property <[Shortcut]> shortcuts: [
-        { keys: "Ctrl+1  Ctrl+2  Ctrl+3", action: @tr("Networks, Activity, Settings") },
+        { keys: "Ctrl+1 … Ctrl+4", action: @tr("Networks, Chat, Activity, Settings") },
         { keys: "Ctrl+F", action: @tr("Search members") },
         { keys: "Ctrl+J", action: @tr("Join a network") },
         { keys: "Ctrl+N", action: @tr("Create a network") },
@@ -70,6 +70,15 @@ export global Ui {
         { keys: "Esc", action: @tr("Close a dialog or clear the search") },
         { keys: "F1", action: @tr("Keyboard shortcuts") },
     ];
+    in property <[ChatRow]> chat-rows;
+    in property <[ChatLine]> chat-lines;
+    in property <ChatState> chat;
+    /// How many chats have new messages.
+    in property <int> chat-unread;
+    /// The last change of the messages put earlier ones above the others.
+    in property <bool> chat-grew-above;
+    in-out property <string> chat-draft;
+    in-out property <int> chat-focus-counter;
     in property <string> toast;
     in property <int> toast-tone;
     in property <bool> compact-search;
@@ -134,4 +143,10 @@ export global Ui {
     callback show-compact-search(bool);
     callback open-shortcuts();
     callback open-about();
+    callback open-chat(string);
+    callback open-network-chat(string);
+    callback open-private-chat(string);
+    callback chat-older();
+    callback chat-retry();
+    callback chat-send(string);
 }

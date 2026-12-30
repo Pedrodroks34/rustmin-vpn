@@ -209,6 +209,9 @@ pub enum IpcCommandId {
     OutboundAttempts = 0x040a,
     SetPeerTransport = 0x0411,
     RenameDevice = 0x0412,
+    ReadChat = 0x0413,
+    SendChatMessage = 0x0414,
+    OpenPrivateChat = 0x0415,
 }
 
 impl IpcCommandId {
@@ -245,6 +248,9 @@ impl IpcCommandId {
             0x040a => Some(Self::OutboundAttempts),
             0x0411 => Some(Self::SetPeerTransport),
             0x0412 => Some(Self::RenameDevice),
+            0x0413 => Some(Self::ReadChat),
+            0x0414 => Some(Self::SendChatMessage),
+            0x0415 => Some(Self::OpenPrivateChat),
             _ => None,
         }
     }
@@ -384,6 +390,20 @@ pub enum IpcCommand {
     RenameDevice {
         name: String,
     },
+    /// The last messages, which are read after this. With `older`, the server first adds earlier
+    /// ones.
+    ReadChat {
+        chat: u64,
+        older: bool,
+    },
+    SendChatMessage {
+        chat: u64,
+        text: String,
+    },
+    /// Answers with the messages of the private chat with this device.
+    OpenPrivateChat {
+        rid: u64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -442,6 +462,9 @@ impl IpcCommand {
             Self::PeerDetail { .. } => IpcCommandId::PeerDetail,
             Self::SetPeerTransport { .. } => IpcCommandId::SetPeerTransport,
             Self::RenameDevice { .. } => IpcCommandId::RenameDevice,
+            Self::ReadChat { .. } => IpcCommandId::ReadChat,
+            Self::SendChatMessage { .. } => IpcCommandId::SendChatMessage,
+            Self::OpenPrivateChat { .. } => IpcCommandId::OpenPrivateChat,
         }
     }
 
@@ -596,6 +619,55 @@ pub struct PeerTraffic {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatSummary {
+    pub id: u64,
+    /// The name of the network or of the other device.
+    pub name: String,
+    /// The network of this chat. A private chat has `rid` instead.
+    pub nid: Option<String>,
+    pub rid: Option<u64>,
+    pub unread: bool,
+    /// Changes with every change of the messages.
+    pub revision: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatEntryKind {
+    Text,
+    Created,
+    Joined,
+    Left,
+    Other,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatEntry {
+    pub id: u64,
+    /// Milliseconds since 1970, from the clock of the server.
+    pub sent_ms: u64,
+    pub author: u64,
+    pub own: bool,
+    /// Unknown for a device that is in none of the networks any more.
+    pub name: Option<String>,
+    pub kind: ChatEntryKind,
+    pub text: String,
+    pub reply_to: Option<u64>,
+    pub edited: bool,
+    pub deleted: bool,
+}
+
+/// The text is private.
+impl std::fmt::Debug for ChatEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ChatEntry")
+            .field(&self.id)
+            .field(&self.kind)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IpcResponse {
     Success {
         message: String,
@@ -636,6 +708,15 @@ pub enum IpcResponse {
         broker_rtt_us: Option<u64>,
         #[serde(default)]
         vpn: VpnState,
+        #[serde(default)]
+        chats: Vec<ChatSummary>,
+    },
+    ChatMessages {
+        chat: u64,
+        /// The server can have earlier messages.
+        more: bool,
+        revision: u64,
+        messages: Vec<ChatEntry>,
     },
     NetworkList {
         networks: Vec<String>,

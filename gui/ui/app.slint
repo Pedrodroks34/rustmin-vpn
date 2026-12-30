@@ -4,6 +4,7 @@ import { Ui } from "state.slint";
 import { Header, StatusBar, NetworksPage } from "full.slint";
 import { Compact } from "compact.slint";
 import { ActivityPage } from "activity.slint";
+import { ChatPage } from "chat.slint";
 import { SettingsPage } from "settings.slint";
 import { DialogLayer } from "dialogs.slint";
 import { ToastLine } from "widgets.slint";
@@ -41,7 +42,7 @@ export component MainWindow inherits Window {
         last-dialog = dialog-kind;
     }
     function give-focus() {
-        if Ui.dialog.kind != 0 { dialog.take-focus(); } else if !Ui.search-on-arrival { shortcuts.focus(); }
+        if Ui.dialog.kind != 0 { dialog.take-focus(); } else if !Ui.search-on-arrival && !(Ui.mode == 0 && Ui.page == 3 && Ui.chat.can-send) { shortcuts.focus(); }
     }
     property <int> current-page: Ui.page;
     changed current-page => { give-focus(); }
@@ -102,10 +103,15 @@ export component MainWindow inherits Window {
         KeyBinding {
             keys: @keys(Control + "2");
             enabled: Ui.dialog.kind == 0 && Ui.mode == 0;
-            activated => { Ui.go-to-page(1); }
+            activated => { Ui.go-to-page(3); }
         }
         KeyBinding {
             keys: @keys(Control + "3");
+            enabled: Ui.dialog.kind == 0 && Ui.mode == 0;
+            activated => { Ui.go-to-page(1); }
+        }
+        KeyBinding {
+            keys: @keys(Control + "4");
             enabled: Ui.dialog.kind == 0 && Ui.mode == 0;
             activated => { Ui.go-to-page(2); }
         }
@@ -148,6 +154,7 @@ export component MainWindow inherits Window {
             }
             if Ui.page == 1: ActivityPage { vertical-stretch: 1; window-width: root.width; }
             if Ui.page == 2: SettingsPage { vertical-stretch: 1; }
+            if Ui.page == 3: ChatPage { vertical-stretch: 1; window-width: root.width; }
             if !toast-in-line: StatusBar { }
             if toast-in-line: ToastLine { }
         }

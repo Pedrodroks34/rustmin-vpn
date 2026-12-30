@@ -1,3 +1,4 @@
+mod chat;
 mod connections;
 pub mod ipc;
 mod power;
@@ -305,6 +306,7 @@ pub struct DaemonContext {
     pub own_name: Mutex<Option<String>>,
     /// One change of the name at a time: the last answer of the server and the file agree.
     renaming: Mutex<()>,
+    chats: std::sync::Mutex<chat::Chats>,
     pub broker_rtt_us_atomic: AtomicU64,
     pub tap_reader: Mutex<Option<tokio::task::JoinHandle<()>>>,
     pub reaper: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -1339,6 +1341,11 @@ impl DaemonContext {
                 }
             },
             ServerMessage::RelayOffer(offer) => self.start_relay_acceptance(offer).await,
+            ServerMessage::Chats(listed) => self.chats().list(listed),
+            ServerMessage::ChatEvents(events) => {
+                let own_rid = *self.own_rid.lock().await;
+                self.chats().apply(events, own_rid);
+            }
             _ => {}
         }
     }
@@ -2475,6 +2482,7 @@ impl DaemonContext {
         self.control_was_active.store(false, Ordering::SeqCst);
         self.session_generation.fetch_add(1, Ordering::SeqCst);
         *evidence = PresenceEvidence::default();
+        self.chats().clear();
         self.roster.lock().await.clear();
         *self.peer_manager.lock().await = PeerRegistry::new();
     }
@@ -2490,6 +2498,7 @@ impl DaemonContext {
             evidence_entry.broker_networks.remove(name);
         }
         evidence_entry.mark_left(nid);
+        self.chats().forget_network(&nid);
         evidence_entry
             .networks_at_loss
             .retain(|_, previous| *previous != nid);
@@ -2885,6 +2894,11 @@ impl DaemonContext {
                 _ => None,
             },
             vpn: self.vpn_state(powered, control_active),
+            chats: if control_active {
+                self.chats().summaries(&evidence.broker_networks)
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -2922,6 +2936,7 @@ impl DaemonContext {
         nid: &[u8; 16],
     ) {
         evidence.mark_left(*nid);
+        self.chats().forget_network(nid);
         evidence
             .networks_at_loss
             .retain(|_, previous| previous != nid);
@@ -3379,6 +3394,7 @@ impl DaemonContext {
         *slot = attached;
         self.session_replaced.store(false, Ordering::SeqCst);
         self.reset_control_machine().await;
+        self.chats().new_session();
         self.activate_control().await;
         self.rejoin_due.store(true, Ordering::SeqCst);
     }
@@ -4028,6 +4044,11 @@ impl IpcHandler for DaemonContext {
                     self.set_peer_transport(rid, mode).await
                 }
                 IpcCommand::RenameDevice { name } => self.rename_device(&name).await,
+                IpcCommand::ReadChat { chat, older } => self.read_chat(chat, older).await,
+                IpcCommand::SendChatMessage { chat, text } => {
+                    self.send_chat_message(chat, &text).await
+                }
+                IpcCommand::OpenPrivateChat { rid } => self.open_private_chat(rid).await,
                 IpcCommand::OutboundAttempts => {
                     let attempts = self
                         .orchestrator
@@ -4258,6 +4279,7 @@ impl Daemon {
             own_rid: Mutex::new(0),
             own_name: Mutex::new(None),
             renaming: Mutex::new(()),
+            chats: Default::default(),
             broker_rtt_us_atomic: AtomicU64::new(0),
             tap_reader: Mutex::new(None),
             reaper: Mutex::new(None),

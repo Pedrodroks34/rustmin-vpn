@@ -158,6 +158,8 @@ The commands for each distribution are in [INSTALLATION.md](INSTALLATION.md#buil
 | `build.sh` | runs the steps for one format. Everything goes to `target/dist` |
 | `verify.py` | checks a finished package |
 
+`build.sh` builds for the processor of the computer that runs it. The workflows use runners with x86_64 and with arm64.
+
 `build.sh` always builds from the packed source, in a temporary directory. It includes local changes that are not committed.
 
 A program needs the C library of the system that built it, or a newer one. Build the DEB and the portable archive on Debian 12, and the RPM on the oldest Fedora that you support. A virtual machine or a container of that distribution is enough for the build, but not for the test of the service.
@@ -180,11 +182,9 @@ packaging/build.sh version
    packaging/build.sh verify
    ```
 
-4. Write the list of dependencies and the checksums:
+4. Write the checksums:
 
    ```sh
-   python3 scripts/generate_sbom.py Cargo.toml target/dist/rustmin.cdx.json
-   python3 scripts/generate_sbom.py gui/Cargo.toml target/dist/rustmin-gui.cdx.json
    packaging/build.sh checksums
    ```
 

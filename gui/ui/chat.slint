@@ -1,0 +1,348 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Icons, Reached } from "theme.slint";
+import { Ui } from "state.slint";
+import { ChatRow, ChatLine } from "types.slint";
+import { IconPath, ActionButton, TextField, FollowingScroll, Panel, Divider, VerticalDivider } from "widgets.slint";
+
+/// One chat in the list at the left.
+component ChatRowView inherits Rectangle {
+    in property <ChatRow> entry;
+    height: Theme.shape.row;
+    border-radius: Theme.r-control;
+    background: entry.selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    border-width: f.has-focus ? 2px : 0px;
+    border-color: Theme.c.accent;
+    accessible-role: list-item;
+    accessible-label: entry.name + ", " + (entry.private ? @tr("Private chat") : @tr("Network chat"))
+        + (entry.unread ? ", " + @tr("new messages") : "");
+    accessible-item-selectable: true;
+    accessible-item-selected: entry.selected;
+    accessible-action-default => { Ui.open-chat(entry.id); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Ui.open-chat(entry.id); }
+    }
+    f := FocusScope {
+        focus-on-click: false;
+        enabled: Theme.layer == 0;
+        changed has-focus => { if self.has-focus { Reached.show(root.absolute-position.x, root.absolute-position.y, root.height); } }
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" { Ui.open-chat(entry.id); return accept; }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        IconPath {
+            y: (parent.height - self.height) / 2;
+            d: entry.private ? Icons.person : Icons.people;
+            tone-color: entry.unread ? Theme.c.accent : Theme.c.muted;
+        }
+        Text {
+            text: entry.name;
+            color: Theme.c.text;
+            font-size: Theme.t-body;
+            font-weight: entry.unread || entry.selected ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+            min-width: 0px;
+            horizontal-stretch: 1;
+        }
+        if entry.unread: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.c.accent;
+        }
+    }
+}
+
+component ChatLineView inherits Rectangle {
+    in property <ChatLine> line;
+    callback menu(length, length);
+    height: layout.preferred-height;
+    accessible-role: list-item;
+    accessible-label: (line.notice ? "" : line.speaker + ", ") + line.full-date + ": " + line.content;
+    accessible-action-default => { if touch.enabled { Ui.copy-text(line.content); } }
+    touch := TouchArea {
+        enabled: !line.notice && !line.muted;
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    layout := VerticalLayout {
+        padding-left: 12px;
+        // Room for the scroll bar.
+        padding-right: 18px;
+        if line.separator != "": Text {
+            height: 32px;
+            text: line.separator;
+            color: Theme.c.muted;
+            font-size: Theme.t-caption;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if line.author != "": Text {
+            height: 24px;
+            text: line.author;
+            color: line.own ? Theme.c.accent : Theme.c.text;
+            font-size: Theme.t-body;
+            font-weight: 600;
+            vertical-alignment: bottom;
+            overflow: elide;
+        }
+        if line.quote != "": Text {
+            text: "↪ " + line.quote;
+            color: Theme.c.muted;
+            font-size: Theme.t-small;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            padding-top: 2px;
+            padding-bottom: 2px;
+            spacing: 12px;
+            Text {
+                text: line.content;
+                color: line.notice || line.muted ? Theme.c.muted : Theme.c.text;
+                font-size: line.notice ? Theme.t-small : Theme.t-body;
+                font-italic: line.muted;
+                wrap: word-wrap;
+                min-width: 0px;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: line.time-text;
+                color: Theme.c.muted;
+                font-size: Theme.t-caption;
+                font-family: Theme.mono-font;
+            }
+        }
+    }
+}
+
+component MessageMenu inherits ContextMenuArea {
+    in-out property <string> content;
+    x: 0;
+    y: 0;
+    width: 0;
+    height: 0;
+    Menu {
+        MenuItem {
+            title: @tr("Copy message");
+            activated => { Ui.copy-text(content); }
+        }
+    }
+}
+
+/// The messages. It stays at the newest one, unless the person scrolled up to read.
+component Messages inherits Rectangle {
+    property <string> chat: Ui.chat.id;
+    property <bool> at-end: true;
+    property <length> known-height;
+    property <length> total: scroll.content-height;
+    accessible-role: AccessibleRole.list;
+    accessible-label: @tr("Messages");
+    accessible-item-count: Ui.chat-lines.length;
+    clip: true;
+    function to-end() { scroll.content-y = min(0px, scroll.visible-height - scroll.content-height); }
+    function move(by: length) {
+        scroll.content-y = max(min(0px, scroll.visible-height - scroll.content-height), min(0px, scroll.content-y + by));
+        at-end = scroll.content-y <= scroll.visible-height - scroll.content-height + 8px;
+    }
+    public function follow() { at-end = true; to-end(); }
+    changed chat => { follow(); }
+    changed total => {
+        if at-end {
+            to-end();
+        } else if Ui.chat-grew-above {
+            // The message that was being read stays where it is.
+            scroll.content-y -= total - known-height;
+        }
+        known-height = total;
+    }
+    property <length> room: scroll.visible-height;
+    changed room => { if at-end { to-end(); } }
+    init => { known-height = total; to-end(); }
+    menu := MessageMenu { }
+    keys := FocusScope {
+        enabled: Theme.layer == 0;
+        key-pressed(e) => {
+            if e.text == Key.UpArrow { move(40px); return accept; }
+            if e.text == Key.DownArrow { move(-40px); return accept; }
+            if e.text == Key.PageUp { move(scroll.visible-height * 0.9); return accept; }
+            if e.text == Key.PageDown { move(-scroll.visible-height * 0.9); return accept; }
+            if e.text == Key.Home { move(scroll.content-height); return accept; }
+            if e.text == Key.End { move(-scroll.content-height); return accept; }
+            return reject;
+        }
+        scroll := ScrollView {
+            scrolled => { at-end = self.content-y <= self.visible-height - self.content-height + 8px; }
+            VerticalLayout {
+                alignment: start;
+                padding-bottom: 8px;
+                if Ui.chat.more: HorizontalLayout {
+                    alignment: center;
+                    padding-top: 8px;
+                    ActionButton {
+                        variant: 2;
+                        content: Ui.chat.loading ? @tr("Loading…") : @tr("Load earlier messages");
+                        is-enabled: Ui.chat.can-send;
+                        pending: Ui.chat.loading;
+                        clicked => { Ui.chat-older(); }
+                    }
+                }
+                for line in Ui.chat-lines: ChatLineView {
+                    line: line;
+                    menu(x, y) => {
+                        menu.content = line.content;
+                        menu.show({ x: x - root.absolute-position.x, y: y - root.absolute-position.y });
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        border-width: keys.has-focus ? 2px : 0px;
+        border-color: Theme.c.accent;
+        border-radius: Theme.r-control;
+    }
+}
+
+export component ChatPage inherits Rectangle {
+    in property <length> window-width;
+    property <int> focus-request: Ui.chat-focus-counter;
+    changed focus-request => { input.take-focus(); }
+    init => { if Ui.chat.can-send { input.take-focus(); } }
+    function send() {
+        if Ui.chat.can-send && !Ui.chat.sending {
+            messages.follow();
+            Ui.chat-send(Ui.chat-draft);
+        }
+    }
+    HorizontalLayout {
+        padding: Theme.shape.pad;
+        spacing: Theme.shape.gap;
+        Panel {
+            width: (window-width * 0.28).clamp(200px, 300px);
+            VerticalLayout {
+                padding: 8px;
+                spacing: 6px;
+                Text {
+                    height: 24px;
+                    text: @tr("Chats");
+                    color: Theme.c.text;
+                    font-size: Theme.t-title;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if Ui.chat-rows.length == 0: Text {
+                    vertical-stretch: 1;
+                    text: Ui.identity.live ? @tr("No chats yet. Each network has its chat, and a member has one in its menu.")
+                        : @tr("The chats appear after the connection to the server.");
+                    color: Theme.c.muted;
+                    font-size: Theme.t-small;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                if Ui.chat-rows.length > 0: FollowingScroll {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        accessible-role: AccessibleRole.list;
+                        accessible-label: @tr("Chats");
+                        for entry in Ui.chat-rows: ChatRowView { entry: entry; }
+                    }
+                }
+            }
+        }
+        Panel {
+            horizontal-stretch: 1;
+            if Theme.shape.flush: VerticalDivider { x: 0; }
+            VerticalLayout {
+                HorizontalLayout {
+                    height: 40px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Text {
+                        text: Ui.chat.name;
+                        color: Theme.c.text;
+                        font-size: Theme.t-title;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: Ui.chat.id == "" ? "" : Ui.chat.private ? @tr("Private chat") : @tr("Network chat");
+                        color: Theme.c.muted;
+                        font-size: Theme.t-small;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+                Divider { }
+                Rectangle {
+                    vertical-stretch: 1;
+                    min-height: 60px;
+                    messages := Messages { visible: Ui.chat-lines.length > 0 || Ui.chat.more; }
+                    if !messages.visible: Text {
+                        width: parent.width - 32px;
+                        text: Ui.chat.loading ? @tr("Loading…") : Ui.chat.id == "" ? @tr("Choose a chat.")
+                            : Ui.chat.error != "" ? "" : @tr("No messages yet.");
+                        color: Theme.c.muted;
+                        font-size: Theme.t-body;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+                if Ui.chat.error != "": HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 6px;
+                    spacing: 8px;
+                    Text {
+                        text: Ui.chat.error;
+                        color: Theme.c.bad;
+                        font-size: Theme.t-small;
+                        wrap: word-wrap;
+                        min-width: 0px;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                        accessible-live-region: assertive;
+                    }
+                    if Ui.chat.can-retry: ActionButton {
+                        content: @tr("Try again");
+                        clicked => { Ui.chat-retry(); }
+                    }
+                }
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+                    input := TextField {
+                        horizontal-stretch: 1;
+                        hint: Ui.identity.live ? @tr("Write a message") : @tr("Turn the VPN on first");
+                        is-enabled: Ui.chat.can-send;
+                        content <=> Ui.chat-draft;
+                        submitted => { send(); }
+                    }
+                    ActionButton {
+                        variant: 0;
+                        content: Ui.chat.sending ? @tr("Sending…") : @tr("Send");
+                        is-enabled: Ui.chat.can-send && Ui.chat-draft != "";
+                        pending: Ui.chat.sending;
+                        clicked => { send(); input.take-focus(); }
+                    }
+                }
+            }
+        }
+    }
+}

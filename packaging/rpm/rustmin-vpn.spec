@@ -1,12 +1,12 @@
 Name:           rustmin-vpn
-Version:        1.0.1
+Version:        1.1.0
 Release:        1%{?dist}
 Summary:        Unofficial native Linux client compatible with Radmin VPN
 # The licences of the Rust crates inside the programs are in THIRD_PARTY_LICENSES.txt.
 License:        GPL-3.0-only AND MIT
 URL:            https://github.com/Pedrodroks34/rustmin-vpn
 Source0:        %{name}-%{version}.tar.gz
-ExclusiveArch:  x86_64
+ExclusiveArch:  x86_64 aarch64
 
 BuildRequires:  cargo >= 1.95
 BuildRequires:  gcc
@@ -84,6 +84,9 @@ fi
 %doc %{_datadir}/doc/%{name}
 
 %changelog
+* Wed Dec 30 2026 Rustmin VPN project <packages@rustmin-vpn.invalid> - 1.1.0-1
+- The changes are in CHANGELOG.md.
+
 * Sat Dec 26 2026 Rustmin VPN project <packages@rustmin-vpn.invalid> - 1.0.1-1
 - The changes are in CHANGELOG.md.
 

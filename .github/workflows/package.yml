@@ -12,8 +12,8 @@ permissions:
 
 jobs:
   package:
-    name: Build ${{ matrix.format }}
-    runs-on: ubuntu-latest
+    name: Build ${{ matrix.format }}${{ matrix.suffix }}
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -31,6 +31,22 @@ jobs:
             image: debian:12
             setup: apt-get update && apt-get install --yes --no-install-recommends ca-certificates curl git build-essential pkg-config libssl-dev libfontconfig-dev python3
           - format: rpm
+            image: fedora:44
+            setup: dnf --assumeyes install git cargo rust gcc rpm-build systemd-rpm-macros openssl-devel fontconfig-devel desktop-file-utils python3 bsdtar findutils
+          # Arch Linux itself has no arm64 version.
+          - format: deb
+            runner: ubuntu-24.04-arm
+            suffix: -arm64
+            image: debian:12
+            setup: apt-get update && apt-get install --yes --no-install-recommends ca-certificates curl git build-essential debhelper pkg-config libssl-dev libfontconfig-dev python3
+          - format: archive
+            runner: ubuntu-24.04-arm
+            suffix: -arm64
+            image: debian:12
+            setup: apt-get update && apt-get install --yes --no-install-recommends ca-certificates curl git build-essential pkg-config libssl-dev libfontconfig-dev python3
+          - format: rpm
+            runner: ubuntu-24.04-arm
+            suffix: -arm64
             image: fedora:44
             setup: dnf --assumeyes install git cargo rust gcc rpm-build systemd-rpm-macros openssl-devel fontconfig-devel desktop-file-utils python3 bsdtar findutils
     container: ${{ matrix.image }}
@@ -56,7 +72,7 @@ jobs:
         shell: bash
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package-${{ matrix.format }}
+          name: package-${{ matrix.format }}${{ matrix.suffix }}
           path: target/dist/*
           retention-days: 7
           if-no-files-found: error
