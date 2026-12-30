@@ -4,6 +4,7 @@ Rustmin VPN is an unofficial, native Linux client that is compatible with Radmin
 
 - **Chat.** Every network has a chat, and you can write to one member in private: open the page **Chat**, use **Send a message** in the menu of a member, or `rustmin chat`. The official service keeps the messages and can read them.
 - **arm64.** There are packages for Debian, Ubuntu and Fedora, and a portable archive. They were tested in an emulator and on the computers of GitHub, not on a computer of a user.
+- A newer version of a library of the window, `zbus`, corrects a security problem of medium severity.
 - Ctrl+2 now opens the chat. Activity is Ctrl+3 and Settings is Ctrl+4.
 
 An installed version keeps its device, networks and settings in the update.
@@ -86,7 +87,7 @@ Your device identity and your settings stay. [Installation](https://github.com/P
 - A connection that the Windows client started keeps its transport.
 - ENET at full speed can lose single packets for a moment. In one run, one of 600 UDP messages over the relay got no answer.
 - Some commands of `rustmin` end with code 0 after an error, for example `join`, `leave`, `list` and `connect`. Scripts must not rely on the code.
-- Some Rust crates of the window have no maintainer today, and one version was withdrawn by its author.
+- Some Rust crates of the window have no maintainer today, and two versions were withdrawn by their authors.
 - Games and other programs are mostly untested.
 
 ## Licence

@@ -93,7 +93,7 @@ One game was tested, with an earlier version of this client: Minecraft Java Edit
 | The same tests that need an interface, in isolated namespaces | 28 programs, none skipped |
 | GUI, in a build for debugging | 228 passed. 39 of them drive the real window without a screen |
 | Fuzzing, 12 targets | no crash in the recorded campaigns. The targets were compiled again for 0.1.0-35, not run again |
-| Known vulnerabilities in dependencies | none reported on 24 December 2026. Seven packages below the GUI toolkit are marked as no longer maintained, and one version was withdrawn by its author. The toolkit needs them |
+| Known vulnerabilities in dependencies | none reported on 30 December 2026. Seven packages below the GUI toolkit are marked as no longer maintained, and two versions were withdrawn by their authors. The toolkit needs them |
 
 Every test in this repository runs from a clean copy. Nothing needs the official service, a password or a private file. With plain `cargo test`, the tests that need an interface stop early and count as passed. `scripts/test-network.sh` runs them and fails if one is skipped. Three tests are ignored by default:
 
@@ -219,7 +219,7 @@ No run of several hours was made with these programs. A run of five hours was pl
 
 **Chat.** Two test devices with this client, a simulated network interface and the official service. One used the window, the other `rustmin chat`. Checked: a text in both directions in the chat of a network and in a private chat, the mark for new messages, earlier messages, a quote, a change and a deletion made with a test program, and a text with accents. The test messages were deleted afterwards. Not checked: the official Windows client, a chat with more than 100 messages from the official service, and the answers for a muted member or during maintenance. The last ones and the loading in parts were tested with a local server.
 
-**arm64.** The programs were compiled on x86_64 for Debian 12 on arm64, and ran there in the emulator of QEMU for single programs, on the kernel of the x86_64 computer. No computer with an arm64 processor was used.
+**arm64.** The programs were compiled on x86_64 for Debian 12 on arm64, and ran there in the emulator of QEMU for single programs, on the kernel of the x86_64 computer. The workflows on GitHub then ran the same tests and built the packages on virtual machines with an arm64 processor.
 
 - All tests of the library, the 58 test programs and the GUI passed, with the ones that need an interface or NAT. In the first run, 14 tests in 6 programs failed and one more program did not end. The causes were the emulator, which does not translate the rules of the firewall, a run as root, and a test that depends on speed. With the network tools of the computer, an ordinary user and a run alone, all of them passed.
 - The DEB and the portable archive passed `verify.py`. The DEB was installed, and no library was missing. systemd did not run there, so the service was not started by its unit.
@@ -228,7 +228,7 @@ No run of several hours was made with these programs. A run of five hours was pl
 
 ## Limits
 
-- Real computers and virtual machines were all x86_64. arm64 ran in an emulator only. On systems other than Arch Linux (CachyOS) the program ran in virtual machines, for some minutes each.
+- Every desktop and every run with the official Windows client was x86_64. On arm64 there were only the tests, and one DEB in an emulator. On systems other than Arch Linux (CachyOS) the program ran in virtual machines, for some minutes each.
 - GNOME ran without an extension for tray icons, so no icon was seen there.
 - Only one version of the official Windows service was used in the official runs above.
 - The cryptography and the login to the official service had a source review with AI assistance only. No human cryptographer has reviewed them.

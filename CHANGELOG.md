@@ -7,11 +7,15 @@ This file lists the changes that matter to users.
 ### Added
 
 - The chat of each network and private chats with one member, as in the official client: a **Chat** page in the GUI, **Send a message** in the menu of a member, **Open chat** in the menu of a network, and `rustmin chat`. The official service keeps the messages, so the ones from before are there too. It was tested between two devices with this client, not with the official Windows client.
-- Packages for arm64: DEB, RPM and the portable archive. They were tested in an emulator only, not on a computer with such a processor.
+- Packages for arm64: DEB, RPM and the portable archive. The tests also run on arm64 computers of GitHub, and the DEB was used in an emulator. Nobody has used them on a real desktop yet.
 
 ### Changed
 
 - Ctrl+2 opens the chat. Activity is Ctrl+3 and Settings is Ctrl+4.
+
+### Security
+
+- A newer `zbus` in the GUI, 5.19.1. A strange message on the desktop bus could cut the older one off from the bus (RUSTSEC-2026-0724).
 
 ## 1.0.1
 

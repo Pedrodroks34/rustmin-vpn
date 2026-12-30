@@ -46,7 +46,7 @@ The program also has:
 
 | Item | Tested |
 |---|---|
-| Processor | x86_64. There are packages for arm64 (aarch64) too, tested in an emulator only |
+| Processor | x86_64. There are packages for arm64 (aarch64) too, not yet used on a real desktop |
 | System | Arch Linux, CachyOS, Debian 12 and 13, Ubuntu 24.04 and 26.04, Fedora 44 and 45, all with systemd |
 | Desktop | KDE Plasma and GNOME on Wayland, and Xfce on X11. Other desktops, Wayland compositors and window managers were not tested |
 | Interface language | Brazilian Portuguese (default) and English |

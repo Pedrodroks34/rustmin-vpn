@@ -12,7 +12,7 @@ This finds a damaged download. It does not prove who made the file. If a release
 
 ## Supported systems
 
-The processor must be x86_64 or arm64 (aarch64). Nobody has used the arm64 packages on a real computer yet: they were tested in an emulator. There is no Arch package for arm64. The system needs systemd and the module `tun` of the kernel.
+The processor must be x86_64 or arm64 (aarch64). Nobody has used the arm64 packages on a real desktop yet: the tests ran on computers of GitHub, and the DEB in an emulator. There is no Arch package for arm64. The system needs systemd and the module `tun` of the kernel.
 
 | System | Package | Status |
 |---|---|---|
