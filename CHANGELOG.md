@@ -12,10 +12,11 @@ This file lists the changes that matter to users.
 ### Changed
 
 - Ctrl+2 opens the chat. Activity is Ctrl+3 and Settings is Ctrl+4.
+- The Arch package needs `libgcc` and no longer all of `gcc-libs`.
 
 ### Security
 
-- A newer `zbus` in the GUI, 5.19.1. A strange message on the desktop bus could cut the older one off from the bus (RUSTSEC-2026-0724).
+- Newer versions of `zbus` and `zvariant` in the GUI. A strange message on the desktop bus could cut the window off from the bus, use up its memory or end it (RUSTSEC-2026-0724, RUSTSEC-2026-0740 and RUSTSEC-2026-0741).
 
 ## 1.0.1
 

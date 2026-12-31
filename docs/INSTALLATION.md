@@ -50,7 +50,7 @@ You need `git` and Rust 1.95 or newer. If your distribution has an older Rust, u
 The build does not install these tools. On Arch Linux, this installs all of them:
 
 ```sh
-sudo pacman -S --needed base-devel glibc gcc-libs openssl-3 zlib brotli zstd fontconfig freetype2 expat bzip2 libpng libxkbcommon libxkbcommon-x11 libglvnd wayland libx11 libxcursor libxi libxrandr dbus hicolor-icon-theme ttf-dejavu cargo python
+sudo pacman -S --needed base-devel glibc libgcc openssl-3 zlib brotli zstd fontconfig freetype2 expat bzip2 libpng libxkbcommon libxkbcommon-x11 libglvnd wayland libx11 libxcursor libxi libxrandr dbus hicolor-icon-theme ttf-dejavu cargo python
 ```
 
 The RPM needs the `cargo` package of Fedora. Rust from rustup is not enough there.
