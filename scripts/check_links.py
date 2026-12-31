@@ -2,7 +2,7 @@
 """Checks internal links, anchors and images. Usage: check_links.py REPOSITORY [FILE...]"""
 import html, os, re, sys, urllib.parse, xml.etree.ElementTree as ET
 
-ACTIVE = ["README.md", "AGENTS.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md",
+ACTIVE = ["README.md", "README.pt-BR.md", "AGENTS.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md",
           "SUPPORT.md", "CHANGELOG.md", ".github/PULL_REQUEST_TEMPLATE.md"]
 
 def strip_code(text):

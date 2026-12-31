@@ -1,5 +1,6 @@
 import { Theme, Icons } from "theme.slint";
 import { Ui } from "state.slint";
+import { ListView } from "std-widgets.slint";
 import { TextField, ActionButton, Banner, IconButton, LogoMark, Toggle } from "widgets.slint";
 
 component ShortcutLine inherits HorizontalLayout {
@@ -25,18 +26,126 @@ component ShortcutLine inherits HorizontalLayout {
     }
 }
 
+/// The public networks that the server found. One stop for the Tab key: the arrows choose a network
+/// and Enter joins it.
+component FoundList inherits Rectangle {
+    property <int> current;
+    property <length> row-height: 36px;
+    property <bool> free: !Ui.dialog.pending;
+    height: 252px;
+    border-radius: Theme.r-control;
+    border-width: 1px;
+    border-color: Theme.c.border;
+    clip: true;
+    accessible-role: AccessibleRole.list;
+    accessible-label: @tr("Public networks");
+    accessible-item-count: Ui.found-networks.length;
+    function go(to: int) {
+        current = to.clamp(0, max(0, Ui.found-networks.length - 1));
+        if current * row-height < -list.content-y {
+            list.content-y = -current * row-height;
+        } else if (current + 1) * row-height > list.visible-height - list.content-y {
+            list.content-y = list.visible-height - (current + 1) * row-height;
+        }
+    }
+    function join(index: int) {
+        if free && index < Ui.found-networks.length && !Ui.found-networks[index].listed { Ui.join-public(index); }
+    }
+    property <bool> loading: Ui.searching;
+    changed loading => { current = 0; list.content-y = 0; }
+    keys := FocusScope {
+        enabled: Theme.layer == 1;
+        focus-on-click: true;
+        key-pressed(e) => {
+            if e.text == Key.UpArrow { go(current - 1); return accept; }
+            if e.text == Key.DownArrow { go(current + 1); return accept; }
+            if e.text == Key.PageUp { go(current - 6); return accept; }
+            if e.text == Key.PageDown { go(current + 6); return accept; }
+            if e.text == "\n" || e.text == " " { join(current); return accept; }
+            return reject;
+        }
+        list := ListView {
+            for network[i] in Ui.found-networks: Rectangle {
+                height: row-height;
+                background: touch.has-hover ? Theme.hover : transparent;
+                accessible-role: list-item;
+                accessible-label: network.name + ", " + network.members;
+                accessible-item-selectable: true;
+                accessible-item-selected: i == current;
+                accessible-action-default => { join(i); }
+                touch := TouchArea { clicked => { keys.focus(); current = i; } }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 14px;
+                    spacing: 10px;
+                    Text {
+                        text: network.name;
+                        color: Theme.c.text;
+                        font-size: Theme.t-body;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        min-width: 0px;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: network.members;
+                        color: Theme.c.muted;
+                        font-size: Theme.t-small;
+                        vertical-alignment: center;
+                    }
+                    IconButton {
+                        layer: 1;
+                        y: (parent.height - self.height) / 2;
+                        side: 26px;
+                        tab-stop: false;
+                        is-enabled: free && !network.listed;
+                        glyph: network.listed ? Icons.check : Icons.join;
+                        hint: network.listed ? @tr("You're in this network") : @tr("Join {}", network.name);
+                        tone-color: Theme.c.accent;
+                        clicked => { join(i); }
+                    }
+                }
+                Rectangle {
+                    border-width: keys.has-focus && i == current ? 2px : 0px;
+                    border-color: Theme.c.accent;
+                    border-radius: Theme.r-control;
+                }
+            }
+        }
+    }
+    if Ui.found-networks.length == 0: Text {
+        width: parent.width - 24px;
+        text: Ui.searching ? @tr("Searching…") : Ui.search-error != "" ? Ui.search-error : @tr("No public network has this text in its name.");
+        color: Ui.search-error != "" && !Ui.searching ? Theme.c.bad : Theme.c.muted;
+        font-size: Theme.t-body;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: self.text;
+        accessible-live-region: polite;
+    }
+}
+
 /// 1 create, 2 join, 3 leave or delete, 4 and more are messages, 7 changes the connection type,
-/// 8 signs in again on this computer, 9 changes the name of this device.
+/// 8 signs in again on this computer, 9 changes the name of this device, 10 searches for public
+/// networks, 11 has the settings of a network, 12 is a question, 13 reports a message.
 export component DialogLayer inherits Rectangle {
     background: Theme.scrim;
     property <bool> create: Ui.dialog.kind == 1;
     property <bool> join: Ui.dialog.kind == 2;
     property <bool> leave: Ui.dialog.kind == 3;
-    property <bool> confirm: Ui.dialog.kind == 7 || Ui.dialog.kind == 8;
+    property <bool> question: Ui.dialog.kind == 12;
+    property <bool> confirm: Ui.dialog.kind == 7 || Ui.dialog.kind == 8 || question;
     property <bool> rename: Ui.dialog.kind == 9;
-    property <bool> info: Ui.dialog.kind >= 4 && !confirm && !rename;
+    property <bool> find: Ui.dialog.kind == 10;
+    property <bool> settings: Ui.dialog.kind == 11;
+    property <bool> report: Ui.dialog.kind == 13;
+    property <bool> info: Ui.dialog.kind >= 4 && Ui.dialog.kind <= 6;
+    /// The administrators are asked, or it stays possible for others to ask them.
+    property <bool> asks;
+    property <bool> closed;
     property <bool> can-create: name.content != "" && password.content != "" && password.content == confirmation.content;
-    property <bool> can-join: name.content != "" && password.content != "";
+    property <bool> can-join: name.content != "" && (asks || password.content != "");
     /// The user ticked that the network goes away for everyone. The question can appear in the
     /// place of the one about leaving, and a second click must not answer it.
     property <bool> sure;
@@ -55,6 +164,8 @@ export component DialogLayer inherits Rectangle {
             // The fields take the keyboard only while their layer is in front.
             Theme.layer = 1;
             if rename { name.content = Ui.dialog.name; }
+            asks = Ui.dialog.asks;
+            closed = Ui.dialog.closed;
             take-focus();
             if rename { name.select-all(); }
         }
@@ -72,7 +183,13 @@ export component DialogLayer inherits Rectangle {
         if create && can-create {
             Ui.confirm-create(name.content, password.content, confirmation.content);
         } else if join && can-join {
-            Ui.confirm-join(name.content, password.content);
+            Ui.confirm-join(name.content, password.content, asks);
+        } else if settings {
+            Ui.confirm-network-settings(asks, closed, password.content);
+        } else if find {
+            Ui.search-networks(name.content);
+        } else if report {
+            Ui.confirm-question(name.content);
         } else if rename && name.content != "" {
             Ui.confirm-rename(name.content);
         }
@@ -86,13 +203,15 @@ export component DialogLayer inherits Rectangle {
         password.reset();
         confirmation.reset();
         sure = false;
+        asks = false;
+        closed = false;
     }
     public function take-focus() {
-        if rename {
+        if rename || find {
             name.take-focus();
         } else if create || join {
             if name.content == "" { name.take-focus(); } else { password.take-focus(); }
-        } else if leave || confirm {
+        } else if leave || confirm || settings || report {
             cancel.take-focus();
         } else {
             ok.take-focus();
@@ -108,7 +227,7 @@ export component DialogLayer inherits Rectangle {
             activated => { close(); }
         }
         frame := Rectangle {
-            width: min(parent.width - 24px, 420px);
+            width: min(parent.width - 24px, find ? 480px : 420px);
             height: min(head.preferred-height + body.preferred-height + foot.preferred-height, parent.height - 24px);
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -194,21 +313,48 @@ export component DialogLayer inherits Rectangle {
                             is-checked: sure;
                             value-changed(v) => { sure = v; }
                         }
+                        // The members of a public network are strangers.
+                        if find && Ui.firewall.shown && Ui.firewall.mode != 0: Banner {
+                            layer: 1;
+                            tone: 1;
+                            content: Ui.firewall.mode == 1 ? @tr("Your firewall lets in the ports you chose") : @tr("The firewall of the VPN is off");
+                            detail: @tr("Protected is the safe choice in a public network.");
+                            action: @tr("Protect");
+                            act => { Ui.firewall-mode-chosen(0); }
+                        }
+                        if settings: Toggle {
+                            layer: 1;
+                            label: @tr("People can ask to join without the password");
+                            description: @tr("An administrator accepts or refuses each request.");
+                            is-enabled: !Ui.dialog.pending;
+                            is-checked: asks;
+                            value-changed(v) => { asks = v; }
+                        }
+                        if settings: Toggle {
+                            layer: 1;
+                            label: @tr("Closed to new members");
+                            description: @tr("Nobody can join, not even with the password.");
+                            is-enabled: !Ui.dialog.pending;
+                            is-checked: closed;
+                            value-changed(v) => { closed = v; }
+                        }
                         VerticalLayout {
-                            visible: create || join || rename;
+                            visible: create || join || rename || find || settings || report;
                             height: self.visible ? self.preferred-height : 0px;
-                            spacing: create || join ? 14px : 0px;
+                            spacing: create || (join && !asks) ? 14px : 0px;
                             name := TextField {
                                 layer: 1;
-                                label: rename ? @tr("Device name") : @tr("Network name");
+                                visible: !settings;
+                                height: self.visible ? self.preferred-height : 0px;
+                                label: rename ? @tr("Device name") : report ? @tr("Details (optional)") : find ? @tr("Search by name") : @tr("Network name");
                                 is-enabled: !Ui.dialog.pending;
-                                submitted => { if rename { send(); } else { password.take-focus(); } }
+                                submitted => { if create || (join && !asks) { password.take-focus(); } else { send(); } }
                             }
                             password := TextField {
                                 layer: 1;
-                                visible: create || join;
+                                visible: create || (join && !asks) || settings;
                                 height: self.visible ? self.preferred-height : 0px;
-                                label: @tr("Password");
+                                label: settings ? @tr("New password (empty keeps the present one)") : @tr("Password");
                                 password: true;
                                 is-enabled: !Ui.dialog.pending;
                                 submitted => { if create { confirmation.take-focus(); } else { send(); } }
@@ -223,6 +369,25 @@ export component DialogLayer inherits Rectangle {
                                 submitted => { send(); }
                             }
                         }
+                        if join: Toggle {
+                            layer: 1;
+                            label: @tr("I don't have the password: ask the administrators");
+                            is-enabled: !Ui.dialog.pending;
+                            is-checked: asks;
+                            value-changed(v) => { asks = v; }
+                        }
+                        if join: HorizontalLayout {
+                            alignment: start;
+                            ActionButton {
+                                layer: 1;
+                                variant: 2;
+                                glyph: Icons.search;
+                                content: @tr("Search public networks");
+                                is-enabled: !Ui.dialog.pending;
+                                clicked => { Ui.open-search(); }
+                            }
+                        }
+                        if find: FoundList { }
                         if create && confirmation.content != "" && password.content != confirmation.content: Text {
                             text: @tr("Passwords don't match");
                             color: Theme.c.bad;
@@ -240,6 +405,8 @@ export component DialogLayer inherits Rectangle {
                     vertical-stretch: 0;
                     padding: 20px;
                     padding-top: 12px;
+                    // The hidden button at the end has a space in front of it.
+                    padding-right: info ? 20px : 12px;
                     alignment: end;
                     spacing: 8px;
                     cancel := ActionButton {
@@ -259,9 +426,24 @@ export component DialogLayer inherits Rectangle {
                     }
                     if join: ActionButton {
                         layer: 1;
-                        content: Ui.dialog.pending ? @tr("Joining…") : @tr("Join network");
+                        content: asks ? (Ui.dialog.pending ? @tr("Asking…") : @tr("Ask to join"))
+                            : Ui.dialog.pending ? @tr("Joining…") : @tr("Join network");
                         variant: 0;
                         is-enabled: can-join;
+                        pending: Ui.dialog.pending;
+                        clicked => { send(); }
+                    }
+                    if find: ActionButton {
+                        layer: 1;
+                        content: Ui.dialog.pending ? @tr("Joining…") : @tr("Search");
+                        variant: 0;
+                        pending: Ui.dialog.pending || Ui.searching;
+                        clicked => { send(); }
+                    }
+                    if settings: ActionButton {
+                        layer: 1;
+                        content: Ui.dialog.pending ? @tr("Saving…") : @tr("Save");
+                        variant: 0;
                         pending: Ui.dialog.pending;
                         clicked => { send(); }
                     }
@@ -283,12 +465,16 @@ export component DialogLayer inherits Rectangle {
                         pending: Ui.dialog.pending;
                         clicked => { Ui.confirm-leave(sure); }
                     }
-                    if confirm: ActionButton {
+                    if confirm || report: ActionButton {
                         layer: 1;
                         content: Ui.dialog.confirm-label;
-                        variant: 0;
+                        variant: question ? 3 : 0;
+                        pending: Ui.dialog.pending;
                         clicked => {
-                            if Ui.dialog.kind == 7 { Ui.confirm-transport(); } else { Ui.confirm-power-cycle(); }
+                            if Ui.dialog.kind == 7 { Ui.confirm-transport(); }
+                            else if Ui.dialog.kind == 8 { Ui.confirm-power-cycle(); }
+                            else if question { Ui.confirm-question(""); }
+                            else { send(); }
                         }
                     }
                     ok := ActionButton {

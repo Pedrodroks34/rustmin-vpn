@@ -32,6 +32,7 @@ fn network(name: &str, peers: &[u64]) -> Network {
         name: name.into(),
         owned: false,
         peers: peers.to_vec(),
+        standing: Default::default(),
     }
 }
 

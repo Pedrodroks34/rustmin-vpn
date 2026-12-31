@@ -115,6 +115,11 @@ impl Tunnel {
                         {
                             warn!("Could not assign virtual IP via Netlink/ioctl: {}", e);
                         }
+                        // A computer without IPv6 keeps working with IPv4.
+                        if let Err(e) = InterfaceConfigurator::change_ipv6(&name, ip.octets(), true)
+                        {
+                            warn!("The interface has no virtual IPv6 address: {}", e);
+                        }
                     }
                 }
 

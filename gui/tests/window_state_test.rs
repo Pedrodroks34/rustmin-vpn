@@ -6,7 +6,9 @@ use std::time::{Duration, Instant, SystemTime};
 use rustmin_gui::backend::types::{
     ControlSessionPhase, DaemonAvailability, DaemonSnapshot, Network, Peer,
 };
-use rustmin_gui::backend::wire::{Channel, ControlPhase, Presence, TransportMode};
+use rustmin_gui::backend::wire::{
+    Channel, ControlPhase, MemberRole, Presence, Standing, TransportMode,
+};
 use rustmin_gui::outcome::NetworkCommand;
 use rustmin_gui::preferences::Language;
 use rustmin_gui::presenter::{
@@ -41,6 +43,7 @@ fn network(name: &str, peers: &[u64]) -> Network {
         name: name.into(),
         owned: false,
         peers: peers.to_vec(),
+        standing: Default::default(),
     }
 }
 
@@ -677,10 +680,17 @@ fn the_history_keeps_failures_without_a_language() {
 #[test]
 fn leaving_a_network_says_what_it_closes() {
     for language in [Language::En, Language::PtBr] {
-        let texts = [0, 1, 7].map(|members| labels::leave_warning(language, members));
+        let mut standing = Standing::default();
+        let texts = [0, 1, 7].map(|members| labels::leave_warning(language, members, &standing));
         assert!(texts[2].contains('7'), "{}", texts[2]);
         assert!(!texts[0].contains('0') && !texts[1].contains('1'));
         assert!(texts[1].len() > texts[0].len());
+        // Only a private network has a password.
+        standing.public = true;
+        let public = labels::leave_warning(language, 0, &standing);
+        assert_ne!(public, texts[0]);
+        standing.role = MemberRole::Pending;
+        assert_ne!(labels::leave_warning(language, 0, &standing), public);
     }
 }
 

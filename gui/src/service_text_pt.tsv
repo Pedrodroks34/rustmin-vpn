@@ -1,6 +1,8 @@
 A message has 1 to 4000 characters	Uma mensagem tem de 1 a 4000 caracteres
+An administrator of '{}' must approve this device	Um administrador de '{}' precisa aprovar este dispositivo
 Connected with IP {}	Conectado com sucesso com IP {}
 ENET channel closed	canal ENET encerrado
+Firewall changed	Firewall alterado
 I/O error on the IPC socket: {}	erro de I/O no socket IPC: {}
 I/O error on the TAP interface: {}	erro de I/O na interface TAP: {}
 I/O error on the direct UDP connection: {}	erro de I/O na conexão direta UDP: {}
@@ -14,6 +16,7 @@ IPC answer payload of {} bytes is over the limit of {}	conteúdo da resposta IPC
 IPC command payload of {} bytes is over the limit of {}	conteúdo do comando IPC de {} bytes excede o limite de {}
 IPC command too large	comando IPC grande demais
 IPC handshake too short: expected 25 bytes, received {}	handshake IPC curto demais: esperado 25 bytes, recebido {}
+IPv6 address: {}	endereço IPv6: {}
 Invalid NID	NID inválido
 Invalid command: {}	Comando inválido: {}
 Invalid device name: use 1 to 64 characters, without control characters	Nome de dispositivo inválido: use de 1 a 64 caracteres, sem caracteres de controle
@@ -23,12 +26,18 @@ MOCK active: no real data of the service was read	MOCK ativo: nenhum dado real d
 Member is no longer an administrator of the network	Membro rebaixado de administrador na rede
 Member is now an administrator of the network	Membro promovido a administrador na rede
 Member removed from the network	Membro removido da rede
+Message changed	Mensagem alterada
+Message deleted	Mensagem excluída
+Message reported to the operator of the service	Mensagem denunciada ao operador do serviço
 Message sent	Mensagem enviada
 Network '{}' created and confirmed by the server	Rede '{}' criada e confirmada pelo servidor
 Network {} deleted	Rede {} excluída
 NewConnection for rid {} does not match the request {}	NewConnection para rid {} não corresponde ao pedido {}
 NewConnection with a secret of {} bytes (expected {}..={})	NewConnection com segredo de {} bytes (esperado {}..={})
 NewConnection with cid zero	NewConnection com cid zero
+Only a message of another device can be reported	Só dá para denunciar mensagens de outro dispositivo
+Only an own message can be changed	Só dá para alterar as suas mensagens
+Only an administrator can delete the message of another member	Só um administrador pode excluir a mensagem de outro membro
 OpenSSL I/O error: {}	erro de I/O do OpenSSL: {}
 Peer {} added	Peer {} adicionado
 Peer {} removed	Peer {} removido
@@ -50,13 +59,21 @@ The VPN is off	Desconectado com sucesso
 The VPN is off: turn it on before you change the name	A VPN está desligada: ligue antes de trocar o nome
 The VPN is off: turn it on before you join or create a network	A VPN está desligada: ligue antes de entrar ou criar uma rede
 The chat is under maintenance	O chat está em manutenção
+The chat messages of this device are allowed again	As mensagens deste dispositivo voltaram a aparecer
+The chat messages of this device are blocked	As mensagens deste dispositivo estão bloqueadas
 The connection could not be started: an attempt to connect to rid {} is already running	Falha ao iniciar a conexão: já há uma tentativa de conexão em curso para o rid {}
 The connection could not be started: {}	Falha ao iniciar a conexão: {}
 The control session changed while joining	Sessão de controle mudou durante a entrada
 The control session is not available	Sessão de controle indisponível
 The daemon is already connected	Daemon já está conectado
+The device could not be approved	Não foi possível aprovar o dispositivo
+The device is now a member of the network	O dispositivo agora é membro da rede
+The firewall changed, but the choice was not saved. The next start uses the earlier one	O firewall mudou, mas a escolha não foi salva. O próximo início usa a anterior
+The firewall of the interface could not be set: {}	Não foi possível configurar o firewall da interface: {}
 The identity of this device could not be obtained: {}	Falha ao obter a identidade deste dispositivo: {}
 The interface name '{}' is over the limit IFNAMSIZ	o nome da interface '{}' excede o limite IFNAMSIZ
+The member can no longer write in the chat of the network	O membro não pode mais escrever no chat da rede
+The member can write in the chat of the network again	O membro pode escrever no chat da rede de novo
 The member could not be made a normal member	Falha ao rebaixar membro
 The member could not be made an administrator	Falha ao promover membro
 The member could not be removed	Falha ao remover membro
@@ -66,13 +83,21 @@ The name was not changed: {}	O nome não foi trocado: {}
 The network could not be deleted: {}	Falha ao excluir rede: {}
 The network could not be joined: error {}	Falha ao entrar na rede: erro {}
 The network could not be joined: {}	Falha ao entrar na rede: {}
+The network could not be turned off	Não foi possível desligar a rede
+The network could not be turned on	Não foi possível ligar a rede
 The network is already active	A rede já está ativa
+The network is off for this device	A rede está desligada neste dispositivo
+The network is on	A rede está ligada
+The network was not changed	A rede não foi alterada
+The network was not changed: {}	A rede não foi alterada: {}
 The password of the network must have at least 6 characters	A senha da rede deve conter pelo menos 6 caracteres
 The password of the network must not be empty	Senha da rede não pode ser vazia
 The peer link could not be established: {}	Falha ao estabelecer par de peer: {}
 The process answering on this socket is not the VPN service. Nothing was sent to it.	O processo que atende neste socket não é o serviço da VPN. Nada foi enviado a ele.
+The search text has up to 64 characters	O texto da busca tem até 64 caracteres
 The server confirmed that this device left	Saída confirmada pelo servidor
 The server created the network, but the control session changed before it was registered here; it appears again when you join it	O servidor criou a rede, mas a sessão de controle mudou antes do registro local; ela volta a aparecer ao entrar de novo
+The server did not answer the search: {}	O servidor não respondeu à busca: {}
 The server did not confirm that this device left: {}	O servidor não confirmou a saída: {}
 The server did not confirm the chat request: {}	O servidor não confirmou o pedido do chat: {}
 The server did not confirm the new name: {}	O servidor não confirmou o novo nome: {}
@@ -80,10 +105,15 @@ The server did not confirm the new network in time; it may have been created any
 The server has the new name, but this computer did not save it: {}	O servidor já tem o novo nome, mas este computador não o salvou: {}
 The server refused the chat request: {}	O servidor recusou o pedido do chat: {}
 The server refused to create the network: {}	O servidor recusou a criação da rede: {}
+The settings of the network were changed	As configurações da rede foram alteradas
+The text of a report has up to 4000 characters	O texto de uma denúncia tem até 4000 caracteres
 There is no connection to the server	Não há conexão com o servidor
 There is no control connection	Conexão de controle não estabelecida
 This chat does not exist	Este chat não existe
+This device cannot be blocked	Este dispositivo não pode ser bloqueado
+This device is already in the network	Este dispositivo já está na rede
 This device is in none of your networks	Este dispositivo não está em nenhuma das suas redes
+This device is not a member of the network	Este dispositivo não é membro da rede
 UDP candidates from the server given to the UDP path	candidatos UDP do servidor entregues ao caminho UDP
 UDP path failed	caminho UDP falhou
 UDP path without a usable nonce; giving up	caminho UDP sem nonce utilizável; desistindo
@@ -97,6 +127,7 @@ address of the listener: {}	endereço do listener: {}
 an answer of {} bytes is over the limit	resposta de {} bytes excede o limite
 an attempt to connect to rid {} is already running	já há uma tentativa de conexão em curso para o rid {}
 another daemon already answers on {}	outro serviço já responde em {}
+another program has a firewall table with the name of the interface	outro programa tem uma tabela de firewall com o nome da interface
 attempt cancelled	tentativa cancelada
 attempt to connect to the peer ended	tentativa de peer encerrada
 attempt: {}	tentativa: {}
@@ -113,6 +144,7 @@ control session failed: the server ended the session: {}	sessão de controle fal
 control session failed: {}	sessão de controle falhou: {}
 credencial too large	credencial grande demais
 cryptographic library failure	falha da biblioteca criptográfica
+damaged firewall setting could not be set aside	não foi possível separar a configuração danificada do firewall
 damaged power state could not be set aside	o estado de energia danificado não pôde ser separado
 data plane changed during the negotiation	o plano de dados mudou durante a negociação
 degenerate hash	hash degenerado
@@ -152,6 +184,7 @@ invalid nome	nome inválido
 invalid nonce: expected {}, received another one	nonce inválido: esperado {}, recebido outro
 invalid octet: {}	octeto inválido: {}
 invalid operation in the current state: {}	operação inválida no estado atual: {}
+invalid ports: {} to {}	portas inválidas: {} a {}
 invalid preamble	preâmbulo inválido
 invalid preamble signature: expected {}, received {}	assinatura de preâmbulo inválida: esperado {}, recebido {}
 invalid punch marker: {}	marcador de punch inválido: {}
@@ -167,7 +200,6 @@ invalid size of the secret (expected {}, received {})	tamanho do segredo inváli
 invalid version	versão inválida
 it starts when one of the running attempts ends	ele começa quando uma das tentativas em curso terminar
 join step without an SH blob	passo de entrada sem blob SH
-joining the network was refused: error {}	entrada na rede recusada: erro {}
 key of the server of the peer: {}	chave do servidor do par: {}
 legada too large	credencial legada grande demais
 limit of {} peer links reached	limite de {} conexões com peers atingido
@@ -185,6 +217,7 @@ malformed service	serviço malformado
 manual peer refused: only the server authorizes peers	par manual recusado: só o servidor autoriza pares
 mapped endpoint from the server	endpoint mapeado do servidor
 mapped endpoint without IPv4	endpoint mapeado sem IPv4
+more than {} port rules	mais de {} regras de portas
 negotiation task: {}	tarefa de negociação: {}
 network interface '{}' not found	interface de rede '{}' não encontrada
 network response received during creation did not match the request	a resposta recebida durante a criação da rede não corresponde ao pedido
@@ -204,6 +237,8 @@ no peer after the registration	par ausente após registro
 no peer credentials	sem credenciais do cliente
 no permission (CAP_NET_ADMIN or root is needed): {}	sem permissão (é preciso CAP_NET_ADMIN ou root): {}
 no permission for the TAP interface: root or the capability CAP_NET_ADMIN is needed ({})	sem permissão para a interface TAP: é preciso root ou a capacidade CAP_NET_ADMIN ({})
+no permission to use {}: only members of the group rustmin-vpn can control the VPN. Add your user with `sudo usermod -aG rustmin-vpn "$USER"`, then log out and in again	sem permissão para usar {}: só membros do grupo rustmin-vpn podem controlar a VPN. Adicione seu usuário com `sudo usermod -aG rustmin-vpn "$USER"`, depois saia da sessão e entre de novo
+no permission to use {}: your user is already in the group rustmin-vpn, but this session started before and keeps the groups it had then. Log out and in again, or restart the computer. `id -nG` shows the groups of this session	sem permissão para usar {}: seu usuário já está no grupo rustmin-vpn, mas esta sessão começou antes e mantém os grupos que tinha então. Saia da sessão e entre de novo, ou reinicie o computador. `id -nG` mostra os grupos desta sessão
 no random bytes from the system	o sistema não forneceu bytes aleatórios
 no relay offer	sem oferta de relay
 no rid	rid ausente
@@ -285,6 +320,8 @@ the attempt to connect to peer {} was cancelled	a tentativa de conexão com o pa
 the channel ended	o canal foi encerrado
 the channel ended after an earlier error	o canal foi encerrado depois de um erro anterior
 the chosen transport is only available when dialing	o transporte escolhido só funciona quando este dispositivo inicia a conexão
+the configuration {} cannot be read	a configuração {} não pode ser lida
+the configuration {} is not valid near line {}	a configuração {} não é válida perto da linha {}
 the connection to the server of the peer was refused: {}	conexão com o servidor do par recusada: {}
 the control channel is not active	canal de controle inativo
 the control connection is closed for good	conexão de controle permanentemente fechada
@@ -310,6 +347,7 @@ the interface could not be configured: {}	a interface não pôde ser configurada
 the interface {} did not get the MAC {} derived from the VIP	a interface {} não ficou com o MAC {} derivado do VIP
 the internal state of the daemon is not available	estado interno do daemon indisponível
 the ioctl TUNSETIFF failed: {}	o ioctl TUNSETIFF falhou: {}
+the kernel refused the firewall rules: {}	o kernel recusou as regras do firewall: {}
 the limit of {} peers is reached	limite de {} peers atingido
 the negotiation continues, and the list of peers shows its progress	a negociação continua, e a lista de peers mostra o andamento
 the negotiation is already running	a negociação já está em andamento
@@ -335,7 +373,6 @@ the received preamble does not meet the conditions of §4.6	preâmbulo recebido 
 the relay offer for cid {} does not match the request {}	OfertaRelay para cid {} não corresponde ao pedido {}
 the relay refused the pairing: type={}	pareamento recusado pelo relay: tipo={}
 the request is over {} bytes	requisição excede {} bytes
-the search for public networks is not implemented	busca de redes públicas não implementada
 the server did not offer the connection	o servidor não ofereceu a conexão
 the server ended the session	sessão encerrada pelo servidor
 the server redirected to {}	servidor redirecionou para {}
@@ -344,21 +381,17 @@ the server refused the connection (op 44)	o servidor recusou a conexão (op 44)
 the server refused the connection to the peer (op 44)	o servidor recusou a conexão com o par (op 44)
 the server refused the new name: {}	o servidor recusou o novo nome: {}
 the server refused the registration	registro recusado pelo servidor
-the server refused to let this device in: status {}	entrada recusada pelo servidor: status {}
 the server refused: this identity is the last administrator of the network; it only disappears from the list when you delete the network	o servidor recusou a saída: esta identidade é o último administrador da rede; só excluindo a rede ela deixa a lista
+the server refused: {}	o servidor recusou: {}
+the server started a password proof that was not asked for	o servidor iniciou uma prova de senha que não foi pedida
+the service at {} closed the connection: this user may not control the VPN, or too many programs use it	o serviço em {} fechou a conexão: este usuário não pode controlar a VPN, ou programas demais a estão usando
 the service did not answer in time	o serviço não respondeu no prazo
 the service ended the connection before the answer: {}	o serviço encerrou a conexão antes da resposta: {}
 the service is not available at {}	serviço indisponível em {}
 the service is not available at {}: {}	serviço indisponível em {}: {}
 the service refused the connection of this user	o serviço recusou a conexão deste usuário
-this user has no permission to use the service	este usuário não tem permissão para usar o serviço
 the session did not get online: no snapshot with the own VIP was received	sessão de anexação não ficou online: snapshot com VIP próprio não recebido
 the socket {} belongs to uid {}, which is neither the Rustmin VPN service nor this user	o socket {} pertence ao uid {}, que não é o serviço do Rustmin VPN nem este usuário
-no permission to use {}: only members of the group rustmin-vpn can control the VPN. Add your user with `sudo usermod -aG rustmin-vpn "$USER"`, then log out and in again	sem permissão para usar {}: só membros do grupo rustmin-vpn podem controlar a VPN. Adicione seu usuário com `sudo usermod -aG rustmin-vpn "$USER"`, depois saia da sessão e entre de novo
-no permission to use {}: your user is already in the group rustmin-vpn, but this session started before and keeps the groups it had then. Log out and in again, or restart the computer. `id -nG` shows the groups of this session	sem permissão para usar {}: seu usuário já está no grupo rustmin-vpn, mas esta sessão começou antes e mantém os grupos que tinha então. Saia da sessão e entre de novo, ou reinicie o computador. `id -nG` mostra os grupos desta sessão
-the configuration {} cannot be read	a configuração {} não pode ser lida
-the configuration {} is not valid near line {}	a configuração {} não é válida perto da linha {}
-the service at {} closed the connection: this user may not control the VPN, or too many programs use it	o serviço em {} fechou a conexão: este usuário não pode controlar a VPN, ou programas demais a estão usando
 the time for the attempt is over	tempo da tentativa esgotado
 the time for the relay is over	prazo do relay excedido
 the transport {} is not part of the mode {}	transporte {} fora do modo {}
@@ -368,11 +401,13 @@ there are {} expected peers, the maximum is {}; wait until one expires or is acc
 there is already a pending offer for rid {}: a second offer for the same rid is refused and does not replace the first one	já existe oferta pendente para rid {}: uma segunda oferta para o mesmo rid é recusada em vez de sobrescrever a primeira
 there is no peer listener	sem listener de par
 this device has no identity yet	este dispositivo ainda não tem identidade
+this user has no permission to use the service	este usuário não tem permissão para usar o serviço
 timeout on the direct UDP connection	timeout na conexão direta UDP
 timeout on the direct connection	timeout na conexão direta
 timeout while joining the network	tempo esgotado esperando a entrada na rede
 timeout while waiting for the confirmation	tempo esgotado aguardando confirmação de gestão
 timeout while waiting for the confirmation of the new network	tempo esgotado aguardando confirmação da criação
+timeout while waiting for the public networks	tempo esgotado ao esperar as redes públicas
 timeout while waiting for the registration	tempo esgotado esperando o registro
 too many clients	clientes demais
 too many commands	comandos demais

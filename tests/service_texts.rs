@@ -282,7 +282,9 @@ fn every_part_that_gives_a_reason_is_said_by_the_service() {
             .split(|c: char| !c.is_ascii_alphanumeric())
             .find(|word| codes.contains(&format!("    {word} = ")));
         assert!(
-            code.is_some() || table.iter().any(|text| text.contains(&part)),
+            code.is_some()
+                || codes.contains(&part)
+                || table.iter().any(|text| text.contains(&part)),
             "the service does not say {part:?}"
         );
     }

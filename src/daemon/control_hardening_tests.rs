@@ -49,6 +49,7 @@ fn msg_member_served_by(nid: [u8; 16], rid: u64, vip: [u8; 4], server: &str) -> 
         enc.int32(TAG_VIP, u32::from_be_bytes(vip)).unwrap();
         enc.text(TAG_NODE_NAME, &format!("peer-{rid}")).unwrap();
         enc.text(TAG_SERVER_TEXT, server).unwrap();
+        enc.int32(TAG_ROLE, 1).unwrap();
         enc.int32(TAG_PRESENCE, 1).unwrap();
         enc.close().unwrap();
         enc.close().unwrap();
@@ -305,6 +306,7 @@ async fn malformed_peer_name_keeps_the_session_and_the_removals() {
     let mut upsert = raw(TAG_NID.0, &NID_A);
     upsert.extend(raw(TAG_RID.0, &3_700_099u64.to_be_bytes()));
     upsert.extend(raw(TAG_VIP.0, &[26, 37, 0, 99]));
+    upsert.extend(raw(TAG_ROLE.0, &1u32.to_be_bytes()));
     upsert.extend(raw(
         TAG_NODE_NAME.0,
         &wire_name(&[0x50, 0x07, 0xD800, 0x51]),
@@ -350,6 +352,7 @@ async fn large_snapshot_is_accepted() {
         snapshot.extend(raw(TAG_PEER_ENTRY.0, &peer));
         let mut membership = raw(TAG_NID.0, &NID_A);
         membership.extend(raw(TAG_RID.0, &rid.to_be_bytes()));
+        membership.extend(raw(TAG_ROLE.0, &1u32.to_be_bytes()));
         snapshot.extend(raw(TAG_MEMBERSHIP.0, &membership));
     }
     let mut msg = encoded(ServerOp::Networks, |_| {});
@@ -448,7 +451,10 @@ async fn refused_management_is_not_reported_as_success() {
     let b = default_broker();
     let (ctx, _guard) = daemon_no_broker(&b).await;
     join_a_and_b(&ctx).await;
-    b.with_state(|e| e.refuse_leave = true);
+    b.with_state(|e| {
+        e.refuse_leave = true;
+        e.refuse_management = Some(20);
+    });
     let response = ctx
         .handle(IpcCommand::ManageNetworkKick {
             nid: u128::from_le_bytes(NID_A),
@@ -481,24 +487,38 @@ async fn refused_management_is_not_reported_as_success() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn search_answers_without_panicking() {
+async fn the_search_keeps_the_session_and_the_messages_that_come_before_its_answer() {
     let b = default_broker();
     let (ctx, _guard) = daemon_no_broker(&b).await;
     join_a_and_b(&ctx).await;
-    let searcher = ctx.clone();
-    let response = tokio::spawn(async move {
-        searcher
-            .handle(IpcCommand::SearchNetworks {
-                query: "network".to_string(),
-                cursor: 0,
-            })
+    let session = b.session();
+    let search = async |query: &str| {
+        ctx.handle(IpcCommand::SearchNetworks {
+            query: query.to_string(),
+            cursor: 0,
+        })
+        .await
+    };
+    let IpcResponse::NetworkSearchResults { networks, .. } = search(" game ").await else {
+        panic!("no result");
+    };
+    let found: Vec<_> = networks
+        .iter()
+        .map(|n| (n.name.as_str(), n.member_count))
+        .collect();
+    assert_eq!(found, [("found for game", 42)]);
+    // The server sent the removal of a member just before the answer.
+    wait_until("the removal", Duration::from_secs(4), async || {
+        member_networks(&ctx, RID_PB)
             .await
+            .is_none_or(|(_, n)| n.is_empty())
     })
     .await;
-    assert!(
-        matches!(response, Ok(IpcResponse::Error { code: 501, .. })),
-        "{response:?}"
-    );
+    assert!(matches!(
+        search(&"x".repeat(65)).await,
+        IpcResponse::Error { code: 400, .. }
+    ));
+    assert_eq!(b.session(), session);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -729,6 +749,9 @@ mod automatic_tests;
 
 #[path = "device_name_tests.rs"]
 mod device_name_tests;
+
+#[path = "network_admin_tests.rs"]
+pub(super) mod network_admin_tests;
 
 #[path = "chat_tests.rs"]
 pub(super) mod chat_tests;

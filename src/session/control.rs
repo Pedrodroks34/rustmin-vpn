@@ -296,7 +296,6 @@ impl ControlStateMachine {
             | ServerMessage::ChatEvents(_)
             | ServerMessage::ChatReply(_) => Ok(true),
             ServerMessage::NetworksChanges(_) => Ok(true),
-            ServerMessage::JoinApproved(_) => Ok(true),
             ServerMessage::NetworkResponse(resp) => {
                 debug!(
                     "NetworkResponse: action={:?}, id={}, error={:?}",

@@ -617,3 +617,198 @@ msgstr "Enviar mensagem"
 
 msgid "Open chat"
 msgstr "Abrir o chat"
+
+msgid "Public networks"
+msgstr "Redes públicas"
+
+msgid "You're in this network"
+msgstr "Você está nesta rede"
+
+msgid "Join {}"
+msgstr "Entrar em {}"
+
+msgid "Searching…"
+msgstr "Buscando…"
+
+msgid "No public network has this text in its name."
+msgstr "Nenhuma rede pública tem esse texto no nome."
+
+msgid "Your firewall lets in the ports you chose"
+msgstr "O seu firewall deixa passar as portas que você escolheu"
+
+msgid "The firewall of the VPN is off"
+msgstr "O firewall da VPN está desligado"
+
+msgid "Protected is the safe choice in a public network."
+msgstr "Protegido é a escolha segura em uma rede pública."
+
+msgid "Protect"
+msgstr "Proteger"
+
+msgid "People can ask to join without the password"
+msgstr "Permitir pedidos de entrada sem a senha"
+
+msgid "An administrator accepts or refuses each request."
+msgstr "Um administrador aceita ou recusa cada pedido."
+
+msgid "Closed to new members"
+msgstr "Fechada para novos membros"
+
+msgid "Nobody can join, not even with the password."
+msgstr "Ninguém pode entrar, nem com a senha."
+
+msgid "Details (optional)"
+msgstr "Detalhes (opcional)"
+
+msgid "Search by name"
+msgstr "Buscar por nome"
+
+msgid "New password (empty keeps the present one)"
+msgstr "Nova senha (vazio mantém a atual)"
+
+msgid "I don't have the password: ask the administrators"
+msgstr "Não tenho a senha: pedir aos administradores"
+
+msgid "Search public networks"
+msgstr "Buscar redes públicas"
+
+msgid "Asking…"
+msgstr "Pedindo…"
+
+msgid "Ask to join"
+msgstr "Pedir para entrar"
+
+msgid "Search"
+msgstr "Buscar"
+
+msgid "Saving…"
+msgstr "Salvando…"
+
+msgid "Save"
+msgstr "Salvar"
+
+msgid "Show the chat messages again"
+msgstr "Voltar a mostrar as mensagens"
+
+msgid "Block the chat messages"
+msgstr "Bloquear as mensagens do chat"
+
+msgid "Administration"
+msgstr "Administração"
+
+msgid "Take back the administrator role"
+msgstr "Retirar o papel de administrador"
+
+msgid "Make administrator"
+msgstr "Tornar administrador"
+
+msgid "Let write in the chat"
+msgstr "Deixar escrever no chat"
+
+msgid "Mute in the chat"
+msgstr "Silenciar no chat"
+
+msgid "Remove from the network…"
+msgstr "Remover da rede…"
+
+msgid "Open shared folders"
+msgstr "Abrir pastas compartilhadas"
+
+msgid "Copy IPv6 address"
+msgstr "Copiar endereço IPv6"
+
+msgid "Accept"
+msgstr "Aceitar"
+
+msgid "Refuse"
+msgstr "Recusar"
+
+msgid "Network settings…"
+msgstr "Ajustes da rede…"
+
+msgid "Turn this network on"
+msgstr "Ligar esta rede"
+
+msgid "Turn this network off"
+msgstr "Desligar esta rede"
+
+msgid "Network firewall"
+msgstr "Firewall da rede"
+
+msgid "Choose what the VPN lets in"
+msgstr "Escolha o que a VPN deixa entrar"
+
+msgid "Until you choose, members can try to reach every program on this computer, as before."
+msgstr "Até você escolher, os membros podem tentar acessar todos os programas deste computador, como antes."
+
+msgid "Protected (recommended)"
+msgstr "Protegido (recomendado)"
+
+msgid "Gaming / custom rules"
+msgstr "Jogos / regras próprias"
+
+msgid "Unrestricted"
+msgstr "Sem restrição"
+
+msgid "Members can't open connections to this computer. What you start yourself works: games you join, shared folders of others, ping."
+msgstr "Os membros não podem abrir conexões com este computador. O que você inicia funciona: jogos em que você entra, pastas compartilhadas dos outros, ping."
+
+msgid "Members can only reach the ports below. Open the ports of the game or program that you host."
+msgstr "Os membros só acessam as portas abaixo. Abra as portas do jogo ou programa que você hospeda."
+
+msgid "Members can try to reach every program on this computer. Use this only with people you trust."
+msgstr "Os membros podem tentar acessar todos os programas deste computador. Use só com pessoas de confiança."
+
+msgid "It applies to IPv4 and IPv6, and only to the VPN."
+msgstr "Vale para IPv4 e IPv6, e só para a VPN."
+
+msgid "Open ports"
+msgstr "Portas abertas"
+
+msgid "{} has no rule for the VPN"
+msgstr "O {} não tem regra para a VPN"
+
+msgid "It is active on this computer, so members can't reach what you opened here, unless another rule of it allows that. This program never changes it. Run this command once:"
+msgstr "Ele está ativo neste computador, então os membros não alcançam o que você abriu aqui, a menos que outra regra dele permita. Este programa nunca o altera. Execute este comando uma vez:"
+
+msgid "{} is active on this computer and decides too. This program never changes it. If members still can't connect, this command leaves the VPN to the choice above:"
+msgstr "O {} está ativo neste computador e também decide. Este programa nunca o altera. Se os membros ainda não conseguirem conectar, este comando deixa a VPN por conta da escolha acima:"
+
+msgid "Reply"
+msgstr "Responder"
+
+msgid "Edit message"
+msgstr "Editar mensagem"
+
+msgid "Delete message…"
+msgstr "Excluir mensagem…"
+
+msgid "Report message"
+msgstr "Denunciar mensagem"
+
+msgid "Spam"
+msgstr "Spam"
+
+msgid "Violence"
+msgstr "Violência"
+
+msgid "Child abuse"
+msgstr "Abuso infantil"
+
+msgid "Pornography"
+msgstr "Pornografia"
+
+msgid "Personal details"
+msgstr "Dados pessoais"
+
+msgid "Illegal drugs"
+msgstr "Drogas ilegais"
+
+msgid "Copyright"
+msgstr "Direitos autorais"
+
+msgid "Other"
+msgstr "Outro"
+
+msgid "An administrator muted you in this chat"
+msgstr "Um administrador silenciou você neste chat"

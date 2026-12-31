@@ -18,7 +18,7 @@ use tracing::{info, warn};
 const STATE_FILE: &str = "state.json";
 const DAMAGED_FILE: &str = "state.json.damaged";
 const STATE_VERSION: u32 = 1;
-const MAX_STATE_BYTES: u64 = 4096;
+const MAX_STATE_BYTES: u64 = 8192;
 const FIRST_RETRY: Duration = Duration::from_secs(2);
 const MAX_RETRY: Duration = Duration::from_secs(60);
 /// An interface that lived this long did not fail because of the last attempt.
@@ -80,19 +80,11 @@ impl PowerState {
 }
 
 fn load(dir: &Path) -> Loaded {
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(dir.join(STATE_FILE));
-    let mut text = String::new();
-    let read = match file {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Loaded::Missing,
-        Err(e) => Err(e),
-        Ok(file) => file.take(MAX_STATE_BYTES).read_to_string(&mut text),
+    let text = match read_file(dir, STATE_FILE) {
+        Ok(Some(text)) => text,
+        Ok(None) => return Loaded::Missing,
+        Err(e) => return Loaded::Damaged(e.to_string()),
     };
-    if let Err(e) = read {
-        return Loaded::Damaged(e.to_string());
-    }
     match serde_json::from_str::<StoredState>(&text) {
         Ok(state) if state.version == STATE_VERSION => Loaded::Enabled(state.vpn_enabled),
         Ok(state) => Loaded::Damaged(format!("unknown version {}", state.version)),
@@ -101,6 +93,30 @@ fn load(dir: &Path) -> Loaded {
 }
 
 fn save(dir: &Path, enabled: bool) -> crate::Result<()> {
+    let state = StoredState {
+        version: STATE_VERSION,
+        vpn_enabled: enabled,
+    };
+    write_file(dir, STATE_FILE, &serde_json::to_string(&state)?)
+}
+
+/// A small file of the state directory. `None` when it does not exist.
+pub(super) fn read_file(dir: &Path, name: &str) -> std::io::Result<Option<String>> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(dir.join(name));
+    let mut text = String::new();
+    match file {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+        Ok(file) => file.take(MAX_STATE_BYTES).read_to_string(&mut text)?,
+    };
+    Ok(Some(text))
+}
+
+/// Replaces the file in one step. The caller holds `power_lock`.
+pub(super) fn write_file(dir: &Path, name: &str, text: &str) -> crate::Result<()> {
     let temporary = dir.join(format!(".state.{}.tmp", std::process::id()));
     let _ = std::fs::remove_file(&temporary);
     let written = (|| -> crate::Result<()> {
@@ -110,13 +126,9 @@ fn save(dir: &Path, enabled: bool) -> crate::Result<()> {
             .mode(0o600)
             .open(&temporary)
             .context("create")?;
-        let state = StoredState {
-            version: STATE_VERSION,
-            vpn_enabled: enabled,
-        };
-        file.write_all(serde_json::to_string(&state)?.as_bytes())?;
+        file.write_all(text.as_bytes())?;
         file.sync_all()?;
-        std::fs::rename(&temporary, dir.join(STATE_FILE)).context("replace")?;
+        std::fs::rename(&temporary, dir.join(name)).context("replace")?;
         std::fs::File::open(dir)?.sync_all()?;
         Ok(())
     })();

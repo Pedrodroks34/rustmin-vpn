@@ -60,7 +60,10 @@ pub enum Reason {
     ServiceLost,
     ServiceSilent,
     ServerUnreachable,
-    NetworkFull,
+    NeedsPassword,
+    NetworkClosed,
+    NotAdministrator,
+    NotMember,
     Forbidden,
     ServerSilent,
     MemberSilent,
@@ -78,17 +81,34 @@ pub struct Explained {
 
 /// Fixed parts of the English texts. The server names its codes, so the name of the code is
 /// enough where more than one message can carry it. The first part that fits wins.
-const KNOWN: [(&str, Reason); 28] = [
+const KNOWN: [(&str, Reason); 27] = [
     ("wrong password", Reason::WrongPassword),
-    ("status WrongPassword", Reason::WrongPassword),
-    ("status NotFound", Reason::NoSuchNetwork),
+    (
+        "or it cannot be joined without the password",
+        Reason::NeedsPassword,
+    ),
+    (
+        "there is no public network with this name",
+        Reason::NoSuchNetwork,
+    ),
     ("error NotFound", Reason::NoSuchNetwork),
-    ("NameTaken", Reason::NameTaken),
-    ("NetworkFull", Reason::NetworkFull),
+    (
+        "the network is closed to new members",
+        Reason::NetworkClosed,
+    ),
+    (
+        "the name of the network is already in use",
+        Reason::NameTaken,
+    ),
     ("error Forbidden", Reason::Forbidden),
-    ("status Forbidden", Reason::Forbidden),
-    ("Refused(Forbidden)", Reason::Forbidden),
-    ("create the network: Forbidden", Reason::Forbidden),
+    (
+        "only an administrator of the network",
+        Reason::NotAdministrator,
+    ),
+    (
+        "this device is not a member of the network",
+        Reason::NotMember,
+    ),
     ("is the last administrator", Reason::LastAdministrator),
     ("has no identity yet", Reason::NotRegistered),
     ("the TAP interface did not open", Reason::InterfaceFailed),
@@ -176,7 +196,23 @@ pub fn explain(language: Language, text: &str) -> Explained {
             "The server could not be reached. Check the internet connection.",
             "Não foi possível contatar o servidor. Confira a conexão com a internet.",
         ),
-        Reason::NetworkFull => ("This network is full.", "Esta rede está cheia."),
+        // The server gives the same answer for both.
+        Reason::NeedsPassword => (
+            "This network does not exist, or it only accepts the password.",
+            "Esta rede não existe ou só aceita entrada com a senha.",
+        ),
+        Reason::NetworkClosed => (
+            "This network is closed to new members.",
+            "Esta rede está fechada para novos membros.",
+        ),
+        Reason::NotAdministrator => (
+            "Only an administrator of the network can do this.",
+            "Só um administrador da rede pode fazer isso.",
+        ),
+        Reason::NotMember => (
+            "This device is not a member of the network.",
+            "Este dispositivo não é membro da rede.",
+        ),
         Reason::Forbidden => (
             "The server does not allow this.",
             "O servidor não permite isso.",
@@ -398,17 +434,22 @@ mod tests {
                 "Senha incorreta.",
             ),
             (
-                format!("{join}the server refused to let this device in: status NotFound"),
+                format!("{join}the server refused: there is no public network with this name"),
                 Reason::NoSuchNetwork,
                 "Esta rede não existe. Confira o nome.",
             ),
             (
-                format!("{join}joining the network was refused: error NotFound"),
-                Reason::NoSuchNetwork,
-                "Esta rede não existe. Confira o nome.",
+                format!("{join}the server refused: the network is closed to new members"),
+                Reason::NetworkClosed,
+                "Esta rede está fechada para novos membros.",
             ),
             (
-                "The server refused to create the network: NameTaken".to_string(),
+                "The member was not removed: the server refused: only an administrator of the network can do this".to_string(),
+                Reason::NotAdministrator,
+                "Só um administrador da rede pode fazer isso.",
+            ),
+            (
+                "The server refused to create the network: the name of the network is already in use".to_string(),
                 Reason::NameTaken,
                 "Já existe uma rede com esse nome.",
             ),

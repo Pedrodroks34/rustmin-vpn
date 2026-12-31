@@ -2,6 +2,34 @@
 
 This file lists the changes that matter to users.
 
+## 1.2.0
+
+### Added
+
+- A firewall for the VPN, for IPv4 and IPv6, in **Settings** and with `rustmin firewall`. **Protected**: the members of your networks cannot open connections to your computer. **Gaming / custom rules**: only the ports that you choose are open. **Unrestricted**: no filter. It covers only the interface of the VPN and does not change UFW, firewalld or your own rules. A new installation is protected. An existing one keeps its behaviour until you choose, and the window reminds you.
+- A warning in the window and in `rustmin status` when UFW is active and has no rule for the VPN, with the command that adds it.
+- IPv6 between the members, with the addresses of the official client. A member can use only its own address.
+- Search of the public networks of the official service, and joining one.
+- Joining a network without the password: an administrator accepts or refuses the request.
+- Administration of a network: accept, refuse, remove, mute, promote and demote members, accept requests without the password, close the network, and change its password. Also with `rustmin network`.
+- A network can be turned off for this device only, without leaving it.
+- Chat: reply to a message, change and delete your own messages, delete messages of others as administrator, block a member, and report a message. The report was tested with a simulated service only.
+- The menu of a member opens its shared folders and copies its IPv6 address.
+- The chat can be used completely with the keyboard.
+- A README in Portuguese.
+
+Most of this was tested with the official Windows client. [Validation](docs/VALIDATION.md#120) says what was and what was not.
+
+### Changed
+
+- The window starts in English. An installation with a saved language keeps it.
+- Close the window and open it again after the update. The window of 1.1.0 cannot show some of the new notices in a chat.
+- The service may use netlink sockets, which set the firewall rules. Its capabilities are the same.
+
+### Security
+
+- Corrections in the check of who is a member of a network. Update from 1.1.0 or older.
+
 ## 1.1.0
 
 ### Added

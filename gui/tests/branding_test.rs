@@ -154,6 +154,7 @@ fn ready(powered: bool, phase: ControlSessionPhase, with_network: bool) -> Daemo
             name: "net".into(),
             owned: false,
             peers: vec![2],
+            standing: Default::default(),
         }];
     }
     snapshot

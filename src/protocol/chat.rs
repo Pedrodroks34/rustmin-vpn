@@ -7,6 +7,7 @@ use super::control::{
 };
 use super::tlv::{TlvEncoder, TlvError, TlvTag};
 use crate::Result;
+use serde::{Deserialize, Serialize};
 
 const TAG_CHAT: TlvTag = TlvTag(0x02000381);
 const TAG_MESSAGE_ID: TlvTag = TlvTag(0x02000383);
@@ -17,6 +18,7 @@ const TAG_FLAGS: TlvTag = TlvTag(0x01000387);
 const TAG_TEXT: TlvTag = TlvTag(0x0E000386);
 const TAG_CHANGED_AT: TlvTag = TlvTag(0x04000389);
 const TAG_DIRECTION: TlvTag = TlvTag(0x01000397);
+const TAG_REPORT_REASON: TlvTag = TlvTag(0x010003C2);
 const TAG_INCLUSIVE: TlvTag = TlvTag(0x0B00039E);
 const TAG_COMMAND: TlvTag = TlvTag(0x00001348);
 const TAG_COMMAND_BODY: TlvTag = TlvTag(0x00001352);
@@ -44,6 +46,7 @@ pub enum ChatCommand {
     Send {
         chat: u64,
         text: String,
+        reply_to: Option<u64>,
     },
     /// Up to 100 messages before `before`, oldest first.
     Older {
@@ -51,6 +54,46 @@ pub enum ChatCommand {
         before: u64,
         inclusive: bool,
     },
+    Edit {
+        chat: u64,
+        message: u64,
+        text: String,
+    },
+    Delete {
+        chat: u64,
+        message: u64,
+    },
+    /// Stops or allows the messages of a member in the chat of a network.
+    Mute {
+        chat: u64,
+        rid: u64,
+        mute: bool,
+    },
+    /// Stops or allows the messages of a device for this one.
+    Block {
+        rid: u64,
+        block: bool,
+    },
+    /// Tells the operator of the service about a message. `text` may be empty.
+    Report {
+        message: u64,
+        reason: ReportReason,
+        text: String,
+    },
+}
+
+/// The numbers are those of the official program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportReason {
+    Other = 0,
+    Spam = 1,
+    Violence = 2,
+    ChildAbuse = 3,
+    Pornography = 4,
+    PersonalDetails = 5,
+    IllegalDrugs = 6,
+    Copyright = 7,
 }
 
 impl ChatCommand {
@@ -58,7 +101,14 @@ impl ChatCommand {
         match self {
             Self::OpenPrivate { .. } => 0,
             Self::Send { .. } => 2,
+            Self::Edit { .. } => 3,
+            Self::Delete { .. } => 4,
+            Self::Mute { mute: true, .. } => 5,
+            Self::Mute { mute: false, .. } => 6,
+            Self::Block { block: true, .. } => 7,
+            Self::Block { block: false, .. } => 8,
             Self::Older { .. } => 9,
+            Self::Report { .. } => 13,
         }
     }
 
@@ -71,13 +121,46 @@ impl ChatCommand {
         out.open(TAG_COMMAND_BODY)?;
         out.int32(TAG_COMMAND_TYPE, self.code())?;
         match self {
-            Self::OpenPrivate { rid } => out.int64(TAG_RID, *rid)?,
-            Self::Send { chat, text } => {
+            Self::OpenPrivate { rid } | Self::Block { rid, .. } => out.int64(TAG_RID, *rid)?,
+            Self::Mute { chat, rid, .. } => {
+                out.int64(TAG_RID, *rid)?;
+                out.int64(TAG_CHAT, *chat)?;
+            }
+            Self::Edit {
+                chat,
+                message,
+                text,
+            } => {
+                out.int64(TAG_CHAT, *chat)?;
+                out.int64(TAG_MESSAGE_ID, *message)?;
+                out.blob(TAG_TEXT, &wire_text(text))?;
+            }
+            Self::Delete { chat, message } => {
+                out.int64(TAG_CHAT, *chat)?;
+                out.int64(TAG_MESSAGE_ID, *message)?;
+            }
+            Self::Send {
+                chat,
+                text,
+                reply_to,
+            } => {
                 out.int64(TAG_CHAT, *chat)?;
                 out.int32(TAG_LOCAL_ID, context)?;
-                let mut wire = text.as_bytes().to_vec();
-                wire.push(0);
-                out.blob(TAG_TEXT, &wire)?;
+                if let Some(message) = reply_to {
+                    out.int64(TAG_MESSAGE_ID, *message)?;
+                }
+                out.blob(TAG_TEXT, &wire_text(text))?;
+            }
+            Self::Report {
+                message,
+                reason,
+                text,
+            } => {
+                out.int64(TAG_MESSAGE_ID, *message)?;
+                if !text.is_empty() {
+                    out.blob(TAG_TEXT, &wire_text(text))?;
+                }
+                out.int32(TAG_REPORT_REASON, *reason as u32)?;
             }
             Self::Older {
                 chat,
@@ -98,12 +181,20 @@ impl ChatCommand {
     }
 }
 
+fn wire_text(text: &str) -> Vec<u8> {
+    let mut wire = text.as_bytes().to_vec();
+    wire.push(0);
+    wire
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageKind {
     Text,
     Created,
     Joined,
     Left,
+    Muted,
+    Unmuted,
     Other,
 }
 
@@ -136,6 +227,8 @@ impl ChatMessage {
         let kind = match raw_find(fields, TAG_KIND.0).and_then(raw_u32_val) {
             Some(0) => MessageKind::Text,
             Some(1) => MessageKind::Created,
+            Some(3) => MessageKind::Muted,
+            Some(4) => MessageKind::Unmuted,
             Some(138) => MessageKind::Joined,
             Some(139) => MessageKind::Left,
             Some(_) => MessageKind::Other,
@@ -155,7 +248,12 @@ impl ChatMessage {
                 .next()
                 .ok_or_else(|| anyhow::anyhow!("chat message without an id"))?,
             reply_to: ids.next(),
-            author: number(fields, TAG_RID).unwrap_or(0),
+            // An event about a member names who did it first, and then the member.
+            author: match kind {
+                MessageKind::Text | MessageKind::Created => number(fields, TAG_RID),
+                _ => numbers(fields, TAG_RID).last(),
+            }
+            .unwrap_or(0),
             kind,
             text,
             edited: !deleted && raw_find(fields, TAG_CHANGED_AT.0).is_some(),
@@ -373,6 +471,8 @@ pub(crate) mod tests {
                 MessageKind::Created => 1,
                 MessageKind::Joined => 138,
                 MessageKind::Left => 139,
+                MessageKind::Muted => 3,
+                MessageKind::Unmuted => 4,
                 MessageKind::Other => 77,
             },
         )
@@ -456,6 +556,36 @@ pub(crate) mod tests {
             2 => ChatCommand::Send {
                 chat,
                 text: text_from_wire(raw_find(&body, TAG_TEXT.0).unwrap()),
+                reply_to: number(&body, TAG_MESSAGE_ID),
+            },
+            3 => ChatCommand::Edit {
+                chat,
+                message: number(&body, TAG_MESSAGE_ID).unwrap(),
+                text: text_from_wire(raw_find(&body, TAG_TEXT.0).unwrap()),
+            },
+            4 => ChatCommand::Delete {
+                chat,
+                message: number(&body, TAG_MESSAGE_ID).unwrap(),
+            },
+            code @ (5 | 6) => ChatCommand::Mute {
+                chat,
+                rid: number(&body, TAG_RID).unwrap(),
+                mute: code == 5,
+            },
+            code @ (7 | 8) => ChatCommand::Block {
+                rid: number(&body, TAG_RID).unwrap(),
+                block: code == 7,
+            },
+            13 => ChatCommand::Report {
+                message: number(&body, TAG_MESSAGE_ID).unwrap(),
+                reason: match raw_find(&body, TAG_REPORT_REASON.0) {
+                    Some([0, 0, 0, 1]) => ReportReason::Spam,
+                    Some([0, 0, 0, 3]) => ReportReason::ChildAbuse,
+                    other => panic!("reason {other:?}"),
+                },
+                text: raw_find(&body, TAG_TEXT.0).map_or_else(String::new, |raw| {
+                    String::from_utf8(raw[..raw.len() - 1].to_vec()).unwrap()
+                }),
             },
             9 => ChatCommand::Older {
                 chat,
@@ -475,6 +605,7 @@ pub(crate) mod tests {
         let command = ChatCommand::Send {
             chat: 7,
             text: "é".into(),
+            reply_to: Some(6),
         };
         let records = raw_records(&command.encode(9, 5).unwrap()).unwrap();
         assert_eq!(records[0], (CLIENT_DIRECTION.0, vec![0, 0, 0, 48]));
@@ -487,6 +618,7 @@ pub(crate) mod tests {
                 (TAG_COMMAND_TYPE.0, vec![0, 0, 0, 2]),
                 (TAG_CHAT.0, vec![0, 0, 0, 0, 0, 0, 0, 7]),
                 (TAG_LOCAL_ID.0, vec![0, 0, 0, 5]),
+                (TAG_MESSAGE_ID.0, vec![0, 0, 0, 0, 0, 0, 0, 6]),
                 (TAG_TEXT.0, vec![0xC3, 0xA9, 0]),
             ]
         );
@@ -502,6 +634,22 @@ pub(crate) mod tests {
         assert_eq!(
             tags,
             [0x01000380, 0x02000381, 0x02000383, 0x01000397, 0x0B00039E]
+        );
+        let report = ChatCommand::Report {
+            message: 6,
+            reason: ReportReason::ChildAbuse,
+            text: "x".into(),
+        };
+        let records = raw_records(&report.encode(9, 5).unwrap()).unwrap();
+        let outer = raw_records(raw_find(&records, TAG_COMMAND.0).unwrap()).unwrap();
+        assert_eq!(
+            raw_records(raw_find(&outer, TAG_COMMAND_BODY.0).unwrap()).unwrap(),
+            [
+                (TAG_COMMAND_TYPE.0, vec![0, 0, 0, 13]),
+                (TAG_MESSAGE_ID.0, vec![0, 0, 0, 0, 0, 0, 0, 6]),
+                (TAG_TEXT.0, vec![b'x', 0]),
+                (TAG_REPORT_REASON.0, vec![0, 0, 0, 3]),
+            ]
         );
     }
 
@@ -520,6 +668,30 @@ pub(crate) mod tests {
         answer.text = "hello\u{FFFD}[31m\nthere".into();
         assert_eq!(read.messages, [answer, deleted, unknown]);
         assert_eq!(sent_at_ms(1 << 22), ID_EPOCH_MS + 1);
+    }
+
+    /// Both devices are in the record: who created the chat, or approved the member, is the first.
+    #[test]
+    fn a_notice_names_the_device_that_it_is_about() {
+        let about = |kind: u32| {
+            let bytes = encoded(48, |out| {
+                out.open(TlvTag(TAG_EVENTS)).unwrap();
+                out.open(TlvTag(TAG_CHAT_MESSAGE)).unwrap();
+                out.int64(TAG_CHAT, 7).unwrap();
+                out.int32(TAG_KIND, kind).unwrap();
+                out.int64(TAG_MESSAGE_ID, 5).unwrap();
+                out.int64(TAG_RID, 20).unwrap();
+                out.int64(TAG_RID, 21).unwrap();
+                out.close().unwrap();
+                out.close().unwrap();
+            });
+            let message = ChatEvents::from_bytes(&bytes).unwrap().messages.remove(0);
+            (message.kind, message.author)
+        };
+        assert_eq!(about(1), (MessageKind::Created, 20));
+        assert_eq!(about(3), (MessageKind::Muted, 21));
+        assert_eq!(about(4), (MessageKind::Unmuted, 21));
+        assert_eq!(about(138), (MessageKind::Joined, 21));
     }
 
     #[test]
@@ -558,6 +730,7 @@ pub(crate) mod tests {
         let other = ChatCommand::Send {
             chat: 7,
             text: "hi".into(),
+            reply_to: None,
         };
         assert!(!read.answers(&other, 9, 5));
     }

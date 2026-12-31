@@ -1,4 +1,6 @@
 mod chat;
+mod firewall;
+mod network;
 mod password_input;
 mod peer;
 
@@ -83,6 +85,18 @@ pub enum Commands {
         password_stdin: bool,
         #[arg(short, long, hide = true, conflicts_with = "password_stdin")]
         password: Option<String>,
+        #[arg(
+            long,
+            conflicts_with_all = ["password", "password_stdin"],
+            help = "Ask to join without the password. An administrator of the network decides"
+        )]
+        ask: bool,
+        #[arg(
+            long,
+            conflicts_with_all = ["password", "password_stdin", "ask"],
+            help = "Join a public network, which has no password. See 'rustmin network search'"
+        )]
+        public: bool,
     },
 
     #[command(
@@ -123,6 +137,18 @@ pub enum Commands {
     Chat {
         #[command(subcommand)]
         command: chat::ChatCommands,
+    },
+
+    #[command(about = "Public networks, members and settings of a network")]
+    Network {
+        #[command(subcommand)]
+        command: network::NetworkCommands,
+    },
+
+    #[command(about = "What the members of your networks may reach on this computer")]
+    Firewall {
+        #[command(subcommand)]
+        command: firewall::FirewallCommands,
     },
 
     #[command(about = "Leave a network")]
@@ -285,6 +311,7 @@ pub async fn run(cli: Cli) -> crate::Result<()> {
                             peers,
                             vpn,
                             own_name,
+                            firewall,
                             ..
                         }) = client.send_command(&IpcCommand::PresenceSnapshot).await
                         {
@@ -298,6 +325,9 @@ pub async fn run(cli: Cli) -> crate::Result<()> {
                             );
                             let linked = peers.iter().filter(|p| p.route.is_some()).count();
                             println!("Connections:     {linked} (see 'rustmin peer list')");
+                            if let Some(firewall) = firewall {
+                                print!("{}", firewall::details(&firewall));
+                            }
                         }
                         println!("Encryption:      AES-256-CBC (Famatech proprietary frame padding/trailer)");
                         println!("Daemon PID:      {}", client.server_pid());
@@ -325,6 +355,8 @@ pub async fn run(cli: Cli) -> crate::Result<()> {
         Commands::Peer { command } => peer::run(command).await,
 
         Commands::Chat { command } => chat::run(command).await,
+        Commands::Network { command } => network::run(command).await,
+        Commands::Firewall { command } => firewall::run(command).await,
 
         Commands::Interface { name, mock } => {
             println!("Checking the TAP interface '{}'...", name);
@@ -462,7 +494,10 @@ pub async fn run(cli: Cli) -> crate::Result<()> {
             let mut session = crate::client::control_flow::attach_flow(&resolved_data_dir)?;
             println!("✓ The server confirmed the session.");
             println!("Joining network '{}'...", network);
-            match session.join_network(&network, &password) {
+            match session.join_network(
+                &network,
+                crate::client::control_flow::JoinAccess::Password(&password),
+            ) {
                 Ok(r) => {
                     println!("✓ Joined the network (action={:?}).", r.action);
                     if let Some(nid) = r.nid {
@@ -516,8 +551,12 @@ pub async fn run(cli: Cli) -> crate::Result<()> {
             network,
             password,
             password_stdin,
+            ask,
+            public,
         } => {
+            let without_password = ask || public;
             let password = match password {
+                _ if without_password => String::new(),
                 Some(password) => {
                     eprintln!("Warning: other users of this computer can see a password given with --password. Leave the option out or use --password-stdin.");
                     password
@@ -527,11 +566,21 @@ pub async fn run(cli: Cli) -> crate::Result<()> {
             let socket_path = resolve_socket_path();
             match IpcClient::connect(&socket_path).await {
                 Ok(mut client) => {
-                    let cmd = IpcCommand::JoinNetwork {
-                        network_name: network.clone(),
-                        password,
+                    let cmd = if without_password {
+                        IpcCommand::JoinWithoutPassword {
+                            network_name: network.clone(),
+                            public,
+                        }
+                    } else {
+                        IpcCommand::JoinNetwork {
+                            network_name: network.clone(),
+                            password,
+                        }
                     };
                     match client.send_command(&cmd).await? {
+                        IpcResponse::Success { message } if without_password => {
+                            println!("✓ {}.", printable(&message));
+                        }
                         IpcResponse::Success { .. } => {
                             println!("✓ This device is in network '{network}'.");
                         }

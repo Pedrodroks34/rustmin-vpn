@@ -2,7 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, Icons, Reached } from "theme.slint";
 import { Ui } from "state.slint";
 import { ChatRow, ChatLine } from "types.slint";
-import { IconPath, ActionButton, TextField, FollowingScroll, Panel, Divider, VerticalDivider } from "widgets.slint";
+import { IconPath, IconButton, ActionButton, TextField, FollowingScroll, Panel, Divider, VerticalDivider } from "widgets.slint";
 
 /// One chat in the list at the left.
 component ChatRowView inherits Rectangle {
@@ -62,13 +62,18 @@ component ChatRowView inherits Rectangle {
 
 component ChatLineView inherits Rectangle {
     in property <ChatLine> line;
+    /// The keyboard is on this message.
+    in property <bool> current;
     callback menu(length, length);
+    background: current ? Theme.selected : transparent;
     height: layout.preferred-height;
     accessible-role: list-item;
     accessible-label: (line.notice ? "" : line.speaker + ", ") + line.full-date + ": " + line.content;
-    accessible-action-default => { if touch.enabled { Ui.copy-text(line.content); } }
+    accessible-item-selectable: true;
+    accessible-item-selected: current;
+    accessible-action-default => { if touch.enabled { root.menu(root.absolute-position.x + 24px, root.absolute-position.y + 24px); } }
     touch := TouchArea {
-        enabled: !line.notice && !line.muted;
+        enabled: !line.notice && !line.deleted;
         pointer-event(ev) => {
             if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right {
                 root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
@@ -127,15 +132,44 @@ component ChatLineView inherits Rectangle {
 }
 
 component MessageMenu inherits ContextMenuArea {
-    in-out property <string> content;
+    in-out property <ChatLine> line;
     x: 0;
     y: 0;
     width: 0;
     height: 0;
     Menu {
-        MenuItem {
+        if !line.muted: MenuItem {
+            title: @tr("Reply");
+            enabled: Ui.chat.can-send && !Ui.chat.muted;
+            activated => { Ui.chat-reply(line.id); }
+        }
+        if !line.muted: MenuItem {
             title: @tr("Copy message");
-            activated => { Ui.copy-text(content); }
+            activated => { Ui.copy-text(line.content); }
+        }
+        if !line.muted: MenuSeparator { }
+        if line.own: MenuItem {
+            title: @tr("Edit message");
+            enabled: Ui.chat.can-send && !Ui.chat.sending;
+            activated => { Ui.chat-edit(line.id); }
+        }
+        if line.own || Ui.chat.administrator: MenuItem {
+            title: @tr("Delete message…");
+            enabled: Ui.chat.can-send;
+            activated => { Ui.chat-delete(line.id); }
+        }
+        // The numbers are the places in `REASONS`.
+        if !line.own: Menu {
+            title: @tr("Report message");
+            enabled: Ui.chat.can-send;
+            MenuItem { title: @tr("Spam"); activated => { Ui.chat-report(line.id, 0); } }
+            MenuItem { title: @tr("Violence"); activated => { Ui.chat-report(line.id, 1); } }
+            MenuItem { title: @tr("Child abuse"); activated => { Ui.chat-report(line.id, 2); } }
+            MenuItem { title: @tr("Pornography"); activated => { Ui.chat-report(line.id, 3); } }
+            MenuItem { title: @tr("Personal details"); activated => { Ui.chat-report(line.id, 4); } }
+            MenuItem { title: @tr("Illegal drugs"); activated => { Ui.chat-report(line.id, 5); } }
+            MenuItem { title: @tr("Copyright"); activated => { Ui.chat-report(line.id, 6); } }
+            MenuItem { title: @tr("Other"); activated => { Ui.chat-report(line.id, 7); } }
         }
     }
 }
@@ -156,7 +190,16 @@ component Messages inherits Rectangle {
         at-end = scroll.content-y <= scroll.visible-height - scroll.content-height + 8px;
     }
     public function follow() { at-end = true; to-end(); }
-    changed chat => { follow(); }
+    /// The message that the keyboard is on. The last one when it comes.
+    property <int> current: -1;
+    function go(to: int) { current = to.clamp(0, max(0, Ui.chat-lines.length - 1)); }
+    function open-menu(line: ChatLine, at-x: length, at-y: length) {
+        if !line.notice && !line.deleted {
+            menu.line = line;
+            menu.show({ x: at-x - root.absolute-position.x, y: at-y - root.absolute-position.y });
+        }
+    }
+    changed chat => { follow(); current = -1; }
     changed total => {
         if at-end {
             to-end();
@@ -172,9 +215,14 @@ component Messages inherits Rectangle {
     menu := MessageMenu { }
     keys := FocusScope {
         enabled: Theme.layer == 0;
+        property <bool> wants-menu;
         key-pressed(e) => {
-            if e.text == Key.UpArrow { move(40px); return accept; }
-            if e.text == Key.DownArrow { move(-40px); return accept; }
+            if e.text == Key.UpArrow { go(current < 0 ? Ui.chat-lines.length - 1 : current - 1); return accept; }
+            if e.text == Key.DownArrow { go(current < 0 ? Ui.chat-lines.length - 1 : current + 1); return accept; }
+            if e.text == Key.Menu || (e.text == Key.F10 && e.modifiers.shift) || e.text == "\n" || e.text == " " {
+                self.wants-menu = current >= 0;
+                return accept;
+            }
             if e.text == Key.PageUp { move(scroll.visible-height * 0.9); return accept; }
             if e.text == Key.PageDown { move(-scroll.visible-height * 0.9); return accept; }
             if e.text == Key.Home { move(scroll.content-height); return accept; }
@@ -197,12 +245,24 @@ component Messages inherits Rectangle {
                         clicked => { Ui.chat-older(); }
                     }
                 }
-                for line in Ui.chat-lines: ChatLineView {
+                for line[i] in Ui.chat-lines: view := ChatLineView {
                     line: line;
-                    menu(x, y) => {
-                        menu.content = line.content;
-                        menu.show({ x: x - root.absolute-position.x, y: y - root.absolute-position.y });
+                    current: keys.has-focus && i == root.current;
+                    changed current => {
+                        if self.current {
+                            let above = root.absolute-position.y - self.absolute-position.y;
+                            let below = self.absolute-position.y + self.height - root.absolute-position.y - root.height;
+                            if above > 0 { move(above); } else if below > 0 { move(-below); }
+                        }
                     }
+                    property <bool> asked: self.current && keys.wants-menu;
+                    changed asked => {
+                        if self.asked {
+                            keys.wants-menu = false;
+                            open-menu(line, self.absolute-position.x + 24px, self.absolute-position.y + min(self.height, 40px));
+                        }
+                    }
+                    menu(x, y) => { open-menu(line, x, y); }
                 }
             }
         }
@@ -324,20 +384,50 @@ export component ChatPage inherits Rectangle {
                         clicked => { Ui.chat-retry(); }
                     }
                 }
+                if Ui.chat.compose != 0: HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 8px;
+                    spacing: 8px;
+                    Rectangle { width: 2px; background: Theme.c.accent; }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        Text {
+                            text: Ui.chat.compose == 1 ? @tr("Reply") : @tr("Edit message");
+                            color: Theme.c.accent;
+                            font-size: Theme.t-caption;
+                            font-weight: 600;
+                        }
+                        Text {
+                            text: Ui.chat.compose-text;
+                            color: Theme.c.muted;
+                            font-size: Theme.t-small;
+                            overflow: elide;
+                            min-width: 0px;
+                        }
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        side: 24px;
+                        glyph: Icons.close;
+                        hint: @tr("Cancel");
+                        clicked => { Ui.chat-cancel(); input.take-focus(); }
+                    }
+                }
                 HorizontalLayout {
                     padding: 12px;
                     spacing: 8px;
                     input := TextField {
                         horizontal-stretch: 1;
-                        hint: Ui.identity.live ? @tr("Write a message") : @tr("Turn the VPN on first");
-                        is-enabled: Ui.chat.can-send;
+                        hint: !Ui.identity.live ? @tr("Turn the VPN on first") : Ui.chat.muted ? @tr("An administrator muted you in this chat") : @tr("Write a message");
+                        is-enabled: Ui.chat.can-send && !Ui.chat.muted;
                         content <=> Ui.chat-draft;
                         submitted => { send(); }
                     }
                     ActionButton {
                         variant: 0;
-                        content: Ui.chat.sending ? @tr("Sending…") : @tr("Send");
-                        is-enabled: Ui.chat.can-send && Ui.chat-draft != "";
+                        content: Ui.chat.sending ? @tr("Sending…") : Ui.chat.compose == 2 ? @tr("Save") : @tr("Send");
+                        is-enabled: Ui.chat.can-send && !Ui.chat.muted && Ui.chat-draft != "";
                         pending: Ui.chat.sending;
                         clicked => { send(); input.take-focus(); }
                     }

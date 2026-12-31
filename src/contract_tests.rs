@@ -1,9 +1,10 @@
 use crate::client::control_flow::{load_identity, save_identity};
 use crate::client::identity::DeviceIdentity;
 use crate::daemon::ipc::{
-    AttemptSummary, Channel, ChatEntry, ChatEntryKind, ChatSummary, ControlPhase, IpcCommand,
-    IpcResponse, Membership, NetworkAction, NetworkInfo, PeerPolicy, PeerTraffic, Presence,
-    PresencePeer, TransportMeasurement, TransportMode, VpnState,
+    AttemptSummary, Channel, ChatEntry, ChatEntryKind, ChatSummary, ControlPhase, FirewallState,
+    IpcCommand, IpcResponse, MemberRole, MemberState, Membership, NetworkAction, PeerPolicy,
+    PeerTraffic, Presence, PresencePeer, PublicNetwork, TransportMeasurement, TransportMode,
+    VpnState,
 };
 use crate::datapath::PeerLinkSnapshot;
 use std::collections::BTreeMap;
@@ -120,10 +121,70 @@ fn command_samples() -> Vec<IpcCommand> {
         IpcCommand::SendChatMessage {
             chat: 8,
             text: "hi".to_string(),
+            reply_to: None,
         },
         IpcCommand::OpenPrivateChat { rid: 5 },
+        IpcCommand::SendChatMessage {
+            chat: 8,
+            text: "hi".to_string(),
+            reply_to: Some(9),
+        },
+        IpcCommand::JoinWithoutPassword {
+            network_name: "net".to_string(),
+            public: true,
+        },
+        IpcCommand::ManageNetworkApprove {
+            nid: 1,
+            target_rid: 2,
+        },
+        IpcCommand::ManageNetworkMute {
+            nid: 1,
+            target_rid: 2,
+            mute: true,
+        },
+        IpcCommand::UpdateNetwork {
+            nid: 1,
+            ask_to_join: true,
+            closed: false,
+            password: None,
+        },
+        IpcCommand::SwitchNetwork {
+            nid: u128::MAX,
+            enable: false,
+        },
+        IpcCommand::BlockUser {
+            rid: 5,
+            block: true,
+        },
+        IpcCommand::EditChatMessage {
+            chat: 8,
+            message: 9,
+            text: "hi".to_string(),
+        },
+        IpcCommand::DeleteChatMessage {
+            chat: 8,
+            message: 9,
+        },
+        IpcCommand::ReportChatMessage {
+            chat: 8,
+            message: 9,
+            reason: crate::protocol::chat::ReportReason::ChildAbuse,
+            text: String::new(),
+        },
+        IpcCommand::SetFirewall {
+            rules: crate::firewall::FirewallRules {
+                mode: crate::firewall::FirewallMode::Custom,
+                ports: vec![PORTS],
+            },
+        },
     ]
 }
+
+const PORTS: crate::firewall::PortRule = crate::firewall::PortRule {
+    protocol: crate::firewall::PortProtocol::Udp,
+    first: 27015,
+    last: 27030,
+};
 
 fn response_samples() -> Vec<IpcResponse> {
     let mut network_ids = BTreeMap::new();
@@ -154,6 +215,19 @@ fn response_samples() -> Vec<IpcResponse> {
                 nid: "00ff".to_string(),
                 id: 77,
                 peers: vec![5],
+                role: MemberRole::Admin,
+                ask_to_join: true,
+                closed: false,
+                public: false,
+                muted: false,
+                off: false,
+                members: vec![MemberState {
+                    rid: 6,
+                    name: Some("new".to_string()),
+                    role: MemberRole::Pending,
+                    muted: false,
+                    off: false,
+                }],
             }],
             networks: vec!["net".to_string()],
             peers: vec![PresencePeer {
@@ -186,6 +260,7 @@ fn response_samples() -> Vec<IpcResponse> {
                         early_losses: 1,
                     }],
                 },
+                blocked: true,
             }],
             virtual_ip: Some("26.1.2.3".to_string()),
             virtual_mac: Some([2, 0, 0, 0, 0, 1]),
@@ -206,6 +281,13 @@ fn response_samples() -> Vec<IpcResponse> {
                 unread: true,
                 revision: 2,
             }],
+            firewall: Some(FirewallState {
+                mode: crate::firewall::FirewallMode::Protected,
+                ports: vec![PORTS],
+                decided: true,
+                system: Some(crate::firewall::SystemFirewall::Ufw),
+                system_allows: Some(false),
+            }),
         },
         IpcResponse::ChatMessages {
             chat: 8,
@@ -222,6 +304,7 @@ fn response_samples() -> Vec<IpcResponse> {
                 reply_to: Some(8),
                 edited: true,
                 deleted: false,
+                blocked: true,
             }],
         },
         IpcResponse::NetworkList {
@@ -233,12 +316,9 @@ fn response_samples() -> Vec<IpcResponse> {
             online: false,
         },
         IpcResponse::NetworkSearchResults {
-            networks: vec![NetworkInfo {
-                nid: 3,
+            networks: vec![PublicNetwork {
                 name: "net".to_string(),
-                network_type: "public".to_string(),
                 member_count: 4,
-                role: "member".to_string(),
             }],
             next_cursor: 8,
         },
@@ -325,17 +405,28 @@ const COMMAND_JSON: &[&str] = &[
     r#"{"ReadChat":{"chat":8,"older":true}}"#,
     r#"{"SendChatMessage":{"chat":8,"text":"hi"}}"#,
     r#"{"OpenPrivateChat":{"rid":5}}"#,
+    r#"{"SendChatMessage":{"chat":8,"text":"hi","reply_to":9}}"#,
+    r#"{"JoinWithoutPassword":{"network_name":"net","public":true}}"#,
+    r#"{"ManageNetworkApprove":{"nid":1,"target_rid":2}}"#,
+    r#"{"ManageNetworkMute":{"nid":1,"target_rid":2,"mute":true}}"#,
+    r#"{"UpdateNetwork":{"nid":1,"ask_to_join":true,"closed":false,"password":null}}"#,
+    r#"{"SwitchNetwork":{"nid":340282366920938463463374607431768211455,"enable":false}}"#,
+    r#"{"BlockUser":{"rid":5,"block":true}}"#,
+    r#"{"EditChatMessage":{"chat":8,"message":9,"text":"hi"}}"#,
+    r#"{"DeleteChatMessage":{"chat":8,"message":9}}"#,
+    r#"{"ReportChatMessage":{"chat":8,"message":9,"reason":"child_abuse","text":""}}"#,
+    r#"{"SetFirewall":{"rules":{"mode":"custom","ports":[{"protocol":"udp","first":27015,"last":27030}]}}}"#,
 ];
 
 const RESPONSE_JSON: &[&str] = &[
     r#"{"Success":{"message":"ok"}}"#,
     r#"{"Error":{"code":4,"message":"bad"}}"#,
     r#"{"Status":{"connected":true,"virtual_ip":"26.1.2.3","active_network":null,"peers_online":2,"control_session":"SessionActive"}}"#,
-    r#"{"PresenceSnapshot":{"powered":true,"control_session":"SessionActive","active_network":"net","active_network_id":77,"network_ids":{"net":77},"memberships":[{"name":"net","nid":"00ff","id":77,"peers":[5]}],"networks":["net"],"peers":[{"rid":5,"name":"peer","vip":"26.0.0.5","listed":true,"presence":"online","channel":"authenticated","route":"ENET","traffic":{"rx_bytes":1,"tx_bytes":2},"last_error":null,"rtt_us":1500,"connected_ms":60000,"policy":{"mode":"automatic","paused":true,"dialing":true,"failures":2,"retry_in_ms":3000,"measurements":[{"transport":"ENET","rtt_us":1500,"spread_us":200,"samples":8,"age_ms":10,"early_losses":1}]}}],"virtual_ip":"26.1.2.3","virtual_mac":[2,0,0,0,0,1],"plano":{"quadros_lidos":1},"own_rid":1717,"own_name":"me","broker_rtt_us":900,"vpn":{"enabled":true,"control":"online","error":"x"},"chats":[{"id":8,"name":"net","nid":"00ff","rid":null,"unread":true,"revision":2}]}}"#,
-    r#"{"ChatMessages":{"chat":8,"more":true,"revision":2,"messages":[{"id":9,"sent_ms":1640995200000,"author":5,"own":false,"name":"peer","kind":"text","text":"hi","reply_to":8,"edited":true,"deleted":false}]}}"#,
+    r#"{"PresenceSnapshot":{"powered":true,"control_session":"SessionActive","active_network":"net","active_network_id":77,"network_ids":{"net":77},"memberships":[{"name":"net","nid":"00ff","id":77,"peers":[5],"role":"admin","ask_to_join":true,"closed":false,"public":false,"muted":false,"off":false,"members":[{"rid":6,"name":"new","role":"pending","muted":false,"off":false}]}],"networks":["net"],"peers":[{"rid":5,"name":"peer","vip":"26.0.0.5","listed":true,"presence":"online","channel":"authenticated","route":"ENET","traffic":{"rx_bytes":1,"tx_bytes":2},"last_error":null,"rtt_us":1500,"connected_ms":60000,"policy":{"mode":"automatic","paused":true,"dialing":true,"failures":2,"retry_in_ms":3000,"measurements":[{"transport":"ENET","rtt_us":1500,"spread_us":200,"samples":8,"age_ms":10,"early_losses":1}]},"blocked":true}],"virtual_ip":"26.1.2.3","virtual_mac":[2,0,0,0,0,1],"plano":{"quadros_lidos":1},"own_rid":1717,"own_name":"me","broker_rtt_us":900,"vpn":{"enabled":true,"control":"online","error":"x"},"chats":[{"id":8,"name":"net","nid":"00ff","rid":null,"unread":true,"revision":2}],"firewall":{"mode":"protected","ports":[{"protocol":"udp","first":27015,"last":27030}],"decided":true,"system":"ufw","system_allows":false}}}"#,
+    r#"{"ChatMessages":{"chat":8,"more":true,"revision":2,"messages":[{"id":9,"sent_ms":1640995200000,"author":5,"own":false,"name":"peer","kind":"text","text":"hi","reply_to":8,"edited":true,"deleted":false,"blocked":true}]}}"#,
     r#"{"NetworkList":{"networks":["net"]}}"#,
     r#"{"NodeInfo":{"node_id":9,"virtual_ip":null,"online":false}}"#,
-    r#"{"NetworkSearchResults":{"networks":[{"nid":3,"name":"net","network_type":"public","member_count":4,"role":"member"}],"next_cursor":8}}"#,
+    r#"{"NetworkSearchResults":{"networks":[{"name":"net","member_count":4}],"next_cursor":8}}"#,
     r#"{"NetworkActionResult":{"success":true,"message":"done","network_id":3}}"#,
     r#"{"PeerList":{"peers":[5,6]}}"#,
     r#"{"PeerSessionStatus":{"rid":5,"state":"Established","transport_type":"DirectTcp"}}"#,
@@ -417,13 +508,32 @@ rustmin interface [mock:- name:n]
 rustmin connect [mock:- server:s]
 rustmin disconnect []
 rustmin config [generate:-]
-rustmin join [network:n password-stdin:- password:p]
+rustmin join [ask:- network:n password-stdin:- password:p public:-]
 rustmin join-session [data-dir:- initiate:- network:n peer:- tap-fd:-]
 rustmin rename [-:-]
 rustmin chat []
 rustmin chat list []
 rustmin chat read [-:- older:-]
 rustmin chat send [-:- -:-]
+rustmin chat block [-:-]
+rustmin chat unblock [-:-]
+rustmin network []
+rustmin network search [-:-]
+rustmin network show [-:-]
+rustmin network approve [-:- -:-]
+rustmin network remove [-:- -:-]
+rustmin network promote [-:- -:-]
+rustmin network demote [-:- -:-]
+rustmin network mute [-:- -:-]
+rustmin network unmute [-:- -:-]
+rustmin network set [-:- closed:- new-password:- password-stdin:- requests:-]
+rustmin network on [-:-]
+rustmin network off [-:-]
+rustmin firewall []
+rustmin firewall show []
+rustmin firewall protected []
+rustmin firewall ports [-:-]
+rustmin firewall unrestricted [yes:-]
 rustmin leave [network:n]
 rustmin list []
 rustmin start [data-dir:- enet-only:- peer:- tap-fd:-]

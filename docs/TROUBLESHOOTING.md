@@ -72,10 +72,10 @@ The official service lists your networks after each login. If the VPN is on but 
 ## Connected, but a program does not work
 
 1. Use "Measure latency" on the peer. A Windows firewall can refuse the ping while other traffic works.
-2. Check the firewall on both computers, for example ufw or firewalld. The interface on Linux is `rustmin0`.
+2. If others cannot reach a game or a server on your computer, look at **Settings**, **Network firewall**. In the mode Protected they cannot. Open the ports there. An active UFW or firewalld has to let the VPN through as well. If UFW has no rule for it, the window and `rustmin status` say so and show the command: `sudo ufw allow in on rustmin0`. See [Network firewall](USER_GUIDE.md#network-firewall).
 3. Look for another VPN that uses addresses starting with 26, for example another client for the same service: `ip route | grep '^26'`. If a line names another interface, answers can leave through the wrong one. Turn the other VPN off.
 4. Check that the program listens on all addresses or on the virtual address.
-5. The program must use IPv4.
+5. Use the virtual IPv4 address, or the IPv6 address from the menu of the peer. Other addresses do not work.
 6. Automatic discovery on the local network does not work for every program. Use the virtual address of the peer if the program allows it.
 
 ## The window disappeared

@@ -2,7 +2,7 @@
 
 This document says what was tested, where, and what was not. The results were recorded in December 2026. They are results of the project itself, not of an independent laboratory.
 
-Several packages were used, and every result names its version. The first official results come from `radmin-vpn-linux` 0.1.0-7, before the change of names. **The current package is 1.0.0-1.** The source of its programs is that of 0.1.0-35 with another version number. A package cannot contain the results of its own last test.
+Several packages were used, and every result names its version. The first official results come from `radmin-vpn-linux` 0.1.0-7, before the change of names. Each version has its own section at the end. A package cannot contain the results of its own last test.
 
 A result in one environment proves nothing about another:
 
@@ -21,7 +21,8 @@ A result in one environment proves nothing about another:
 | First registration of a new device | implemented. Not repeated officially with the current daemon |
 | Links across the internet, through NAT | UDP with ENET confirmed officially with earlier versions. The current version was tested locally across two NATs |
 | Full and Compact mode, seven themes in light and dark, Portuguese and English | implemented. The window of 0.1.0-23 was checked in private Wayland and X11 sessions with a simulated service. 0.1.0-23 to 0.1.0-25 were used with the official service and one Windows client: see below |
-| Chat of a network and private chat | implemented. Confirmed with the official service between two devices with this client, not with the official Windows client |
+| Chat of a network and private chat, with replies, changes, deletions, mute and block | implemented, confirmed officially with the source of 1.2.0 |
+| Report of a chat message | implemented. Tested with a simulated service only |
 | LAN discovery through broadcast and multicast | one official test with one game |
 | Recovery after a lost connection to the service, and after the interface was deleted | implemented, confirmed officially |
 | Networks and connections restored after a restart of the service, without a password | implemented, confirmed officially |
@@ -30,8 +31,10 @@ A result in one environment proves nothing about another:
 | Suspend and resume | one official test. The Windows computer was a virtual machine on the same computer and slept too |
 | VPN after a reboot of the computer, before the login of the user and without the GUI | one official test |
 | Change of the physical network | not tested |
-| IPv6 inside the VPN | not supported |
-| Public network search, member administration in the GUI | not supported |
+| IPv6 inside the VPN | implemented, confirmed officially with the source of 1.2.0 |
+| Firewall of the virtual interface | implemented, confirmed officially with the source of 1.2.0. Tested together with an active UFW, not with firewalld: see [1.2.0](#120) |
+| Join without a password, administration of members and networks | implemented, confirmed officially with the source of 1.2.0 |
+| Search of public networks | implemented, confirmed with the official service |
 | Kill switch | not supported |
 
 ## Official interoperability
@@ -226,9 +229,41 @@ No run of several hours was made with these programs. A run of five hours was pl
 - With the official service and a simulated interface, the arm64 service connected to 1.0.1 on x86_64 over ENET, sent a chat message and showed the list in the window.
 - The RPM for arm64 and the installation of the archive were not tested.
 
+## 1.2.0
+
+1.2.0 has the administration of networks, the search of public networks, IPv6, the firewall of the virtual interface and more functions in the chat. The results below are from 31 December 2026. They are from development builds of its source, except the ones under **Packages**.
+
+**Official Windows client.** Version 2.1.4952.2 in a virtual machine on the same computer. The Linux device ran in its own network namespace, with a real virtual interface and the official service. The Windows firewall was off. Two networks were made for the test, one from each side, and deleted afterwards.
+
+- **IPv4 and IPv6:** ping in both directions, and TCP connections to a service of the Windows computer. IPv6 pings of 3000 and 4000 bytes lost nothing. Both sides found each other by neighbor discovery. One IPv6 ping, sent right after a member was accepted, got no answer. It did not happen again in 12 repetitions, and the cause is not known.
+- **False addresses:** the Windows computer got a second IPv6 address that is not its own. Pings from its own address were answered, and pings from the second one and from its link-local address were not. The same from Linux got no answer either.
+- **Transfers:** 63 MB in each direction over IPv4 and IPv6, over direct TCP and ENET. The size was checked in both directions, and the content in the direction to Windows. Nothing was wrong.
+- **Firewall:** a test program on Windows tried two TCP and two UDP ports over IPv4 and IPv6. With Protected, no port answered, ping worked, and connections from Linux to Windows worked. With 8080/tcp and 5000/udp in the list, only these two answered. With Unrestricted, all answered. A broadcast question from Linux got its answer in the mode Protected, and a packet to the same port after the time limit was dropped.
+- **Join without a password:** the Windows client asked to join, and had no access until Linux accepted it. The connection was there after 4 seconds. The other way worked too, after 2 seconds. A network that does not allow requests refused.
+- **Administration:** promote, demote, mute and remove a member, and change the password. The Windows client was refused with the old password and got in with the new one. After the removal the traffic stopped at once in both directions. Turning the network off stopped the traffic at once, and turning it on again brought the connection back in 3 seconds. Both were done on each side. The Windows client could not join a network that was closed to new members, and said so. When the Windows side deleted a network, Linux lost it and the traffic stopped.
+- **Password while waiting:** a device that waits for an administrator got in with the right password. A wrong one was refused, and the device went on waiting.
+- **Chat:** text, reply, change and deletion in both directions in the chat of a network, deletion of messages of others by an administrator on each side, mute, block, and private messages in both directions. One of them was sent from the window of this client.
+
+**UFW and the unit.** The service ran from its systemd unit in a container with Arch Linux, with an active UFW 0.36.2, the official service and the same Windows client.
+
+- The service had one capability, `CAP_NET_ADMIN`, and set its rules without a program such as `nft`.
+- With Protected no port answered, with and without UFW. Ping worked over IPv4 and IPv6.
+- With 25565/tcp in the list, UFW blocked the port until it had the rule from `sudo ufw allow in on rustmin0`. Then only this port answered, over IPv4 and IPv6. A second port stayed closed.
+- The warning about the missing rule came and went with the rule. The rules of UFW were the same before and after the changes of the mode.
+
+**Packages.** The four packages for x86_64 were built in clean systems and passed `verify.py`. In throwaway copies of Arch Linux, Debian 12 and Fedora 44, each one replaced 1.1.0 and kept the identity, and the service answered. The Arch package also ran from its unit in the container, with the official service and the Windows client:
+
+- After the update from 1.1.0 the VPN came back by itself, and the firewall waited for a choice.
+- The Windows client joined a new network. Ping worked over IPv4 and IPv6, stopped at once when Linux turned the network off, and came back. Mute and its end reached the list of the members.
+- The firewall and the warning about UFW gave the same results as above.
+
+**Public tests.** 845 tests of the service and 238 of the window passed, and all 29 programs that need interfaces or NAT.
+
+Not checked with the official Windows client: a public network with traffic, and a report. No report was sent to the official service, because real people would have to check it. firewalld was not tested at all.
+
 ## Limits
 
-- Every desktop and every run with the official Windows client was x86_64. On arm64 there were only the tests, and one DEB in an emulator. On systems other than Arch Linux (CachyOS) the program ran in virtual machines, for some minutes each.
+- Every desktop and every run with the official Windows client was x86_64. The Windows computer was a virtual machine on the same computer or the same local network in most runs. On arm64 there were only the tests, and one DEB in an emulator. On systems other than Arch Linux (CachyOS) the program ran in virtual machines, for some minutes each.
 - GNOME ran without an extension for tray icons, so no icon was seen there.
 - Only one version of the official Windows service was used in the official runs above.
 - The cryptography and the login to the official service had a source review with AI assistance only. No human cryptographer has reviewed them.

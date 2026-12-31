@@ -12,7 +12,7 @@ use crate::orchestration::policy::{
     DialPolicy, Transport, TransportHistory, TransportMode, DIRECT_RETRIES, DIRECT_RETRY_MEMORY,
     STABLE_AFTER,
 };
-use crate::protocol::control::NewConnection;
+use crate::protocol::control::{NewConnection, PRESENCE_ONLINE};
 use crate::Result;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -618,7 +618,9 @@ impl DaemonContext {
             .filter(|(rid, member)| {
                 **rid != own_rid
                     && member.generation == generation
-                    && matches!(member.presence, Some(1 | 5))
+                    && member
+                        .presence
+                        .is_some_and(|bits| bits & PRESENCE_ONLINE != 0)
                     && roster
                         .get(rid)
                         .is_some_and(|peer| peer.server.is_some() && peer.vip.is_some())

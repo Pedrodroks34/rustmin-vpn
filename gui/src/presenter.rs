@@ -1,7 +1,7 @@
 use crate::backend::types::{
     Address, ControlSessionPhase, DaemonAvailability, DaemonSnapshot, Peer,
 };
-use crate::backend::wire::{Channel, ControlPhase, PeerPolicy, Presence};
+use crate::backend::wire::{Channel, ControlPhase, MemberState, PeerPolicy, Presence, Standing};
 use crate::latency::PingFailure;
 use crate::session::{Session, SessionState};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -288,6 +288,7 @@ pub struct PeerView {
     /// Round trip of the live link, measured by the daemon.
     pub rtt: Option<Duration>,
     pub policy: PeerPolicy,
+    pub blocked: bool,
 }
 
 impl PeerView {
@@ -311,6 +312,13 @@ pub struct NetworkView {
     pub nid: Option<String>,
     pub peers: Vec<u64>,
     pub online: usize,
+    pub standing: Standing,
+}
+
+impl NetworkView {
+    pub fn member(&self, rid: u64) -> Option<&MemberState> {
+        self.standing.members.iter().find(|m| m.rid == rid)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -682,6 +690,7 @@ impl Presenter {
             raw_route: peer.transport.clone().unwrap_or_default(),
             rtt: peer.rtt_us.map(Duration::from_micros).filter(|_| linked),
             policy: peer.policy.clone(),
+            blocked: peer.blocked,
         }
     }
 
@@ -1127,6 +1136,7 @@ fn network_views(snap: &DaemonSnapshot, peers: &BTreeMap<u64, PeerView>) -> Vec<
                 nid: r.nid.clone(),
                 peers: members,
                 online,
+                standing: r.standing.clone(),
             }
         })
         .collect()

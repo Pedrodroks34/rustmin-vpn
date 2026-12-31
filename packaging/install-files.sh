@@ -33,8 +33,10 @@ put 0644 LICENSE "$licenses/LICENSE"
 put 0644 NOTICE "$licenses/NOTICE"
 put 0644 "$built/../THIRD_PARTY_LICENSES.txt" "$licenses/THIRD_PARTY_LICENSES.txt"
 # The logo of the README is not installed.
-sed '1,/^<\/p>$/d' README.md | sed '1{/^$/d}' > "$built/../README.md"
-put 0644 "$built/../README.md" "$doc/README.md"
+for file in README.md README.pt-BR.md; do
+  sed '1,/^<\/p>$/d' $file | sed '1{/^$/d}' > "$built/../$file"
+  put 0644 "$built/../$file" "$doc/$file"
+done
 for file in CHANGELOG CONTRIBUTING CODE_OF_CONDUCT SECURITY SUPPORT; do
   put 0644 $file.md "$doc/$file.md"
 done

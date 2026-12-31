@@ -1,4 +1,4 @@
-import { ListRow, Metric, PeerDetails, ActivityItem, GraphNodeItem, GraphLabel, ThemePreview, Identity, StatusInfo, Notice, DialogState, ServiceProblem, Shortcut, ChatRow, ChatLine, ChatState } from "types.slint";
+import { ListRow, Metric, PeerDetails, ActivityItem, GraphNodeItem, GraphLabel, ThemePreview, Identity, StatusInfo, Notice, DialogState, ServiceProblem, Shortcut, ChatRow, ChatLine, ChatState, FoundNetwork, FirewallInfo } from "types.slint";
 
 export global Ui {
     in-out property <int> mode;
@@ -79,6 +79,10 @@ export global Ui {
     in property <bool> chat-grew-above;
     in-out property <string> chat-draft;
     in-out property <int> chat-focus-counter;
+    in property <[FoundNetwork]> found-networks;
+    in property <bool> searching;
+    in property <string> search-error;
+    in property <FirewallInfo> firewall;
     in property <string> toast;
     in property <int> toast-tone;
     in property <bool> compact-search;
@@ -117,7 +121,22 @@ export global Ui {
     callback open-leave(string);
     callback open-rename();
     callback confirm-create(string, string, string);
-    callback confirm-join(string, string);
+    /// With `true` the administrators are asked, and there is no password.
+    callback confirm-join(string, string, bool);
+    callback open-search();
+    callback search-networks(string);
+    callback join-public(int);
+    /// The network, the member and the entry of the menu, as in `MEMBER_COMMANDS`.
+    callback manage-member(string, string, int);
+    callback switch-network(string, bool);
+    callback open-network-settings(string);
+    callback confirm-network-settings(bool, bool, string);
+    /// With the text of a report. Empty for the other questions.
+    callback confirm-question(string);
+    callback copy-ipv6(string);
+    callback open-shared-folders(string);
+    callback firewall-mode-chosen(int);
+    callback firewall-ports-chosen(string);
     callback confirm-rename(string);
     /// With `true` when the user ticked that the network is deleted for everyone.
     callback confirm-leave(bool);
@@ -149,4 +168,9 @@ export global Ui {
     callback chat-older();
     callback chat-retry();
     callback chat-send(string);
+    callback chat-reply(string);
+    callback chat-edit(string);
+    callback chat-delete(string);
+    callback chat-report(string, int);
+    callback chat-cancel();
 }

@@ -6,13 +6,13 @@ use rustmin_gui::backend::config::resolve;
 use rustmin_gui::backend::format::{display_name, strip_display_controls};
 use rustmin_gui::backend::poller::{poll_once, PollConfig};
 use rustmin_gui::backend::types::{DaemonSnapshot, Network};
-use rustmin_gui::backend::wire::{IpcCommand, IpcResponse, TransportMode};
+use rustmin_gui::backend::wire::{IpcCommand, IpcResponse, PublicNetwork, TransportMode};
 use rustmin_gui::brand::{self, visual_state};
 use rustmin_gui::desktop::Appearance;
 use rustmin_gui::labels::{self, pick};
 use rustmin_gui::motion::{Director, Picture, Surface};
 use rustmin_gui::notifications::Notifier;
-use rustmin_gui::outcome::{self, Cause, Failure, NetworkCommand, PowerMessage};
+use rustmin_gui::outcome::{self, Cause, Failure, ManageCommand, NetworkCommand, PowerMessage};
 use rustmin_gui::preferences::{
     self, Language, LoadProblem, Preferences, Scheme, SocketPathProblem, StartupMode, WindowMode,
     WindowSize,
@@ -37,6 +37,8 @@ use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use manage::Access;
+
 const BRAND_MARK_SIDE: f32 = 28.0;
 /// How long the window waits for the fonts of the desktop before it opens.
 const FONTS_PATIENCE: Duration = Duration::from_secs(1);
@@ -51,6 +53,7 @@ const MAX_FOLDS: usize = 1024;
 const MIN_LINE_SAMPLES: usize = 12;
 
 mod chat;
+mod manage;
 
 // The elements of the window have names only in a build for debugging.
 #[cfg(all(test, debug_assertions))]
@@ -67,6 +70,10 @@ mod dialog_kind {
     pub const TRANSPORT: i32 = 7;
     pub const POWER_CYCLE: i32 = 8;
     pub const RENAME: i32 = 9;
+    pub const SEARCH: i32 = 10;
+    pub const NETWORK_SETTINGS: i32 = 11;
+    pub const QUESTION: i32 = 12;
+    pub const REPORT: i32 = 13;
 }
 
 mod page {
@@ -107,6 +114,11 @@ enum WorkerMessage {
     Chat {
         request: chat::Request,
         answer: chat::Answer,
+        endpoint: u64,
+    },
+    Found {
+        text: String,
+        answer: Result<Vec<PublicNetwork>, Failure>,
         endpoint: u64,
     },
     Show,
@@ -150,6 +162,13 @@ enum WorkerRequest {
         name: String,
         dialog: u64,
     },
+    Manage {
+        command: ManageCommand,
+        /// The member or the network, for the text of the answer.
+        subject: String,
+        target: (u128, u64),
+        dialog: Option<u64>,
+    },
 }
 
 /// Work for the service, away from the thread of the window.
@@ -158,6 +177,8 @@ enum Job {
     /// Off and on again.
     PowerCycle(Arc<PowerCycle>),
     Chat(chat::Request),
+    /// Public networks with this text in their names.
+    Search(String),
 }
 
 /// The VPN is being turned off and on again, and only this program knows the second half. The
@@ -200,6 +221,8 @@ impl PowerCycle {
 struct Outside {
     run: Box<dyn Fn(Endpoint, Job)>,
     notify: Box<dyn Fn(&str)>,
+    /// Gives an address to the desktop. False when that is not possible.
+    open: Box<dyn Fn(&str) -> bool>,
     quit: Box<dyn Fn()>,
 }
 
@@ -289,6 +312,22 @@ async fn run_job(endpoint: &Endpoint, job: Job) -> WorkerMessage {
                 endpoint: endpoint.number,
             };
         }
+        Job::Search(text) => {
+            let command = IpcCommand::SearchNetworks {
+                query: text.clone(),
+                cursor: 0,
+            };
+            let answer = match send_once(Path::new(path), &command).await {
+                Ok(IpcResponse::NetworkSearchResults { networks, .. }) => Ok(networks),
+                Ok(other) => done(other).map(|()| Vec::new()),
+                Err(error) => Err(Failure::from(&error)),
+            };
+            return WorkerMessage::Found {
+                text,
+                answer,
+                endpoint: endpoint.number,
+            };
+        }
         // The command can hold a password. It is gone when this ends.
         Job::Command(request, command) => (request, ask(path, &command).await),
         Job::PowerCycle(cycle) => {
@@ -334,6 +373,7 @@ fn outside(
     wake: Arc<tokio::sync::Notify>,
 ) -> Outside {
     let notifier = Notifier::start();
+    let opener = runtime.clone();
     Outside {
         run: Box::new(move |endpoint, job| {
             let channel = channel.clone();
@@ -344,6 +384,18 @@ fn outside(
             });
         }),
         notify: Box::new(move |text| notifier.show(text)),
+        open: Box::new(move |address| {
+            let child = std::process::Command::new("xdg-open")
+                .arg(address)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            // It may be the file manager itself, which stays open after this window.
+            child
+                .map(|mut child| opener.spawn_blocking(move || child.wait()))
+                .is_ok()
+        }),
         quit: Box::new(|| {
             let _ = slint::quit_event_loop();
         }),
@@ -530,6 +582,7 @@ struct Models {
     peer_networks: Rc<VecModel<SharedString>>,
     chat_rows: Rc<VecModel<ChatRow>>,
     chat_lines: Rc<VecModel<ChatLine>>,
+    found: Rc<VecModel<FoundNetwork>>,
 }
 
 /// A network command that got no answer in time. The list of networks shows how it ended.
@@ -607,6 +660,7 @@ struct Controller {
     graph_version: i32,
     models: Models,
     chat: chat::ChatPage,
+    management: manage::Management,
     toast: slint::Timer,
     dialog: DialogState,
     dialog_number: u64,
@@ -629,6 +683,7 @@ impl Controller {
             peer_networks: Rc::new(VecModel::default()),
             chat_rows: Rc::new(VecModel::default()),
             chat_lines: Rc::new(VecModel::default()),
+            found: Rc::new(VecModel::default()),
         };
         {
             let ui = parts.main_window.global::<Ui>();
@@ -640,6 +695,7 @@ impl Controller {
             ui.set_themes(ModelRc::from(models.themes.clone()));
             ui.set_chat_rows(ModelRc::from(models.chat_rows.clone()));
             ui.set_chat_lines(ModelRc::from(models.chat_lines.clone()));
+            ui.set_found_networks(ModelRc::from(models.found.clone()));
             ui.set_version(env!("CARGO_PKG_VERSION").into());
             ui.set_mode(i32::from(parts.prefs.mode == WindowMode::Compact));
         }
@@ -691,6 +747,7 @@ impl Controller {
             graph_version: 0,
             models,
             chat: chat::ChatPage::default(),
+            management: manage::Management::default(),
             toast: slint::Timer::default(),
             dialog: DialogState::default(),
             dialog_number: 0,
@@ -782,6 +839,15 @@ impl Controller {
                         self.receive_chat(request, answer);
                     }
                 }
+                WorkerMessage::Found {
+                    text,
+                    answer,
+                    endpoint,
+                } => {
+                    if endpoint == self.endpoint_number {
+                        self.receive_search(&text, answer);
+                    }
+                }
                 WorkerMessage::Show => self.show_window(),
                 WorkerMessage::TrayProbe(registered) => {
                     self.set_tray_availability(TrayAvailability::after_probe(registered));
@@ -855,6 +921,7 @@ impl Controller {
         self.notify_events();
         self.refresh();
         self.follow_chats();
+        self.tell_requests();
         self.settle_undecided();
     }
 
@@ -888,7 +955,7 @@ impl Controller {
         let listed = view.networks.iter().any(|n| n.name == undecided.name);
         let wanted = matches!(
             undecided.command,
-            NetworkCommand::Join | NetworkCommand::Create
+            NetworkCommand::Join | NetworkCommand::Ask | NetworkCommand::Create
         );
         if listed == wanted {
             let (command, name) = (undecided.command, undecided.name.clone());
@@ -1131,6 +1198,12 @@ impl Controller {
             WorkerRequest::Rename { name, dialog } => {
                 self.rename_response(&name, dialog, result);
             }
+            WorkerRequest::Manage {
+                command,
+                subject,
+                target,
+                dialog,
+            } => self.managed(command, subject, target, dialog, result),
         }
         if self.window_visible && !self.main_window.window().is_minimized() {
             // The window has just said it.
@@ -1149,7 +1222,7 @@ impl Controller {
     }
 
     fn network_done(&mut self, command: NetworkCommand, name: &str) {
-        if matches!(command, NetworkCommand::Join | NetworkCommand::Create) {
+        if !matches!(command, NetworkCommand::Leave | NetworkCommand::Delete) {
             self.expanded_networks.insert(name.to_string(), true);
         }
         let (content, tone) = labels::network_done(self.language(), command, name);
@@ -1744,6 +1817,7 @@ impl Controller {
             self.known_name = None;
             self.measuring.clear();
             self.chat = chat::ChatPage::default();
+            self.management = manage::Management::default();
             self.ui().set_chat_draft(SharedString::new());
         }
         self.save_preferences();
@@ -1844,8 +1918,43 @@ impl Controller {
                 detail: notice.detail.into(),
                 action_label: notice.action_label.into(),
             },
+            None if self.firewall_undecided() => Notice {
+                shown: true,
+                tone: 1,
+                content: self
+                    .text(
+                        "Members can reach the programs of this computer",
+                        "Os membros alcançam os programas deste computador",
+                    )
+                    .into(),
+                detail: self
+                    .text(
+                        "The VPN has a firewall now. Choose what it lets in.",
+                        "A VPN agora tem um firewall. Escolha o que ele deixa entrar.",
+                    )
+                    .into(),
+                action_label: self.text("Choose", "Escolher").into(),
+            },
+            None if self.ufw_rule_missing() => Notice {
+                shown: true,
+                tone: 1,
+                content: self
+                    .text(
+                        "UFW has no rule for the VPN",
+                        "O UFW não tem regra para a VPN",
+                    )
+                    .into(),
+                detail: self
+                    .text(
+                        "It is active on this computer, so members may not reach what you opened for them. One command solves it.",
+                        "Ele está ativo neste computador, então os membros podem não alcançar o que você abriu para eles. Um comando resolve.",
+                    )
+                    .into(),
+                action_label: self.text("Show command", "Ver comando").into(),
+            },
             _ => Notice::default(),
         });
+        self.render_firewall();
         ui.set_service(match session.state.problem(language) {
             Some(problem) => ServiceProblem {
                 heading: problem.title.into(),
@@ -1999,7 +2108,17 @@ impl Controller {
         ui.set_list_cursor_is_peer(row.is_some_and(|row| row.kind == RowKind::Peer));
         ui.set_list_cursor_label(match row {
             Some(row) if row.kind == RowKind::Network => {
-                format!("{}, {}", row.network, row.count_label).into()
+                let parts = [&row.network, &row.count_label, &row.note];
+                let parts: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+                parts
+                    .iter()
+                    .map(|part| part.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+                    .into()
+            }
+            Some(row) if row.kind == RowKind::Outside => {
+                format!("{}, {}", row.name, row.note).into()
             }
             Some(row) if row.kind == RowKind::Peer => {
                 format!("{}, {}, {}", row.name, row.vip, row.label).into()
@@ -2396,6 +2515,9 @@ impl Controller {
                 self.toggle_power()
             }
             Some(Action::TurnOff) if session.wanted => self.toggle_power(),
+            None if self.firewall_undecided() || self.ufw_rule_missing() => {
+                self.go_to_page(page::SETTINGS)
+            }
             Some(Action::PowerCycle) => self.open_dialog(DialogState {
                 kind: dialog_kind::POWER_CYCLE,
                 heading: self
@@ -2498,21 +2620,25 @@ impl Controller {
     }
 
     /// Checks what can be known here, then sends the request once.
-    fn enter_network(&mut self, command: NetworkCommand, name: &str, password: String) {
-        let kind = if command == NetworkCommand::Create {
-            dialog_kind::CREATE
-        } else {
-            dialog_kind::JOIN
+    fn enter_network(&mut self, command: NetworkCommand, name: &str, access: Access) {
+        let kind = match (command, &access) {
+            (NetworkCommand::Create, _) => dialog_kind::CREATE,
+            (_, Access::Public) => dialog_kind::SEARCH,
+            _ => dialog_kind::JOIN,
         };
         let name = name.trim().to_string();
         // The service gets the name as it was typed. The window compares and shows it as in the
         // list, without characters that nobody can see.
         let shown = display_name(&name);
-        if self.dialog.pending || self.dialog.kind != kind || password.is_empty() {
+        let password = match &access {
+            Access::Password(password) => Some(password.as_str()),
+            Access::Ask | Access::Public => None,
+        };
+        if self.dialog.pending || self.dialog.kind != kind || password == Some("") {
             return;
         }
         let language = self.language();
-        let new_password = (command == NetworkCommand::Create).then_some(password.as_str());
+        let new_password = password.filter(|_| command == NetworkCommand::Create);
         let checked = if shown.trim().is_empty() { "" } else { &name };
         let problem = if let Some(problem) =
             outcome::invalid_network_request(language, checked, new_password)
@@ -2532,16 +2658,21 @@ impl Controller {
             self.dialog_error(problem);
             return;
         }
-        let ipc = if command == NetworkCommand::Create {
-            IpcCommand::CreateNetwork {
+        let ipc = match access {
+            Access::Password(password) if command == NetworkCommand::Create => {
+                IpcCommand::CreateNetwork {
+                    network_name: name,
+                    password,
+                }
+            }
+            Access::Password(password) => IpcCommand::JoinNetwork {
                 network_name: name,
                 password,
-            }
-        } else {
-            IpcCommand::JoinNetwork {
+            },
+            Access::Ask | Access::Public => IpcCommand::JoinWithoutPassword {
                 network_name: name,
-                password,
-            }
+                public: matches!(access, Access::Public),
+            },
         };
         self.send_network(command, shown, None, ipc);
     }
@@ -2567,7 +2698,7 @@ impl Controller {
         match command {
             NetworkCommand::Create => self.presenter.creating.insert(name.clone()),
             NetworkCommand::Delete => self.presenter.deleting.insert(name.clone()),
-            NetworkCommand::Join | NetworkCommand::Leave => false,
+            NetworkCommand::Join | NetworkCommand::Ask | NetworkCommand::Leave => false,
         };
         self.busy_networks.insert(name.clone(), command);
         self.set_dialog(DialogState {
@@ -2698,6 +2829,14 @@ fn to_list_row(row: &rows::Row) -> ListRow {
         mode: row.mode,
         can_choose_transport: row.actions.choose_transport,
         command: command_index(row.pending),
+        nid: row.nid.clone().into(),
+        note: row.note.clone().into(),
+        can_administer: row.rights.administer,
+        waiting: row.rights.waiting,
+        administrator: row.rights.administrator,
+        muted: row.rights.muted,
+        blocked: row.rights.blocked,
+        off: row.rights.off,
     }
 }
 
@@ -2735,6 +2874,27 @@ fn register_callbacks(main_window: &MainWindow) {
     ui.on_open_chat(|id| with_rid(&id, Controller::open_chat));
     ui.on_open_private_chat(|rid| with_rid(&rid, Controller::open_private_chat));
     ui.on_open_network_chat(|name| with_controller(|c| c.open_network_chat(&name)));
+    ui.on_chat_reply(|id| with_rid(&id, Controller::reply_to));
+    ui.on_chat_edit(|id| with_rid(&id, Controller::edit_message));
+    ui.on_chat_delete(|id| with_rid(&id, Controller::ask_to_delete));
+    ui.on_chat_report(|id, reason| with_rid(&id, |c, id| c.ask_to_report(id, reason)));
+    ui.on_chat_cancel(|| with_controller(Controller::cancel_compose));
+    ui.on_manage_member(|nid, rid, command| {
+        with_rid(&rid, |c, rid| c.manage_member(&nid, rid, command))
+    });
+    ui.on_switch_network(|nid, on| with_controller(|c| c.switch_network(&nid, on)));
+    ui.on_open_network_settings(|nid| with_controller(|c| c.open_network_settings(&nid)));
+    ui.on_confirm_network_settings(|asks, closed, password| {
+        with_controller(|c| c.save_network_settings(asks, closed, password.into()))
+    });
+    ui.on_confirm_question(|text| with_controller(|c| c.confirm_question(&text)));
+    ui.on_open_search(|| with_controller(Controller::open_search));
+    ui.on_search_networks(|text| with_controller(|c| c.search_networks(&text)));
+    ui.on_join_public(|index| with_controller(|c| c.join_public(index)));
+    ui.on_copy_ipv6(|vip| with_controller(|c| c.copy_ipv6(&vip)));
+    ui.on_open_shared_folders(|vip| with_controller(|c| c.open_shared_folders(&vip)));
+    ui.on_firewall_mode_chosen(|mode| with_controller(|c| c.choose_firewall(mode)));
+    ui.on_firewall_ports_chosen(|text| with_controller(|c| c.choose_ports(&text)));
     ui.on_chat_older(|| with_controller(Controller::read_older));
     ui.on_chat_retry(|| with_controller(Controller::retry_chat));
     ui.on_chat_send(|text| with_controller(|c| c.send_chat(&text)));
@@ -2840,11 +3000,12 @@ fn register_callbacks(main_window: &MainWindow) {
     });
     ui.on_open_leave(|name| {
         with_controller(|c| {
-            let members = c
+            let network = c
                 .view
                 .as_ref()
-                .and_then(|v| v.networks.iter().find(|r| r.name == name.as_str()))
-                .map_or(0, |r| r.peers.len());
+                .and_then(|v| v.networks.iter().find(|r| r.name == name.as_str()));
+            let members = network.map_or(0, |r| r.peers.len());
+            let standing = network.map(|r| r.standing.clone()).unwrap_or_default();
             let language = c.language();
             let heading = match language {
                 Language::PtBr => format!("Sair de {name}?"),
@@ -2858,7 +3019,7 @@ fn register_callbacks(main_window: &MainWindow) {
             c.open_dialog(DialogState {
                 kind: dialog_kind::LEAVE,
                 heading: heading.into(),
-                body: labels::leave_warning(language, members).into(),
+                body: labels::leave_warning(language, members, &standing).into(),
                 name: name.clone(),
                 target: target.unwrap_or_default().into(),
                 ..Default::default()
@@ -2868,12 +3029,23 @@ fn register_callbacks(main_window: &MainWindow) {
     ui.on_confirm_create(|name, password, confirmation| {
         with_controller(|c| {
             if password == confirmation {
-                c.enter_network(NetworkCommand::Create, &name, password.to_string());
+                c.enter_network(
+                    NetworkCommand::Create,
+                    &name,
+                    Access::Password(password.into()),
+                );
             }
         })
     });
-    ui.on_confirm_join(|name, password| {
-        with_controller(|c| c.enter_network(NetworkCommand::Join, &name, password.to_string()))
+    ui.on_confirm_join(|name, password, asks| {
+        with_controller(|c| {
+            if asks {
+                c.enter_network(NetworkCommand::Ask, &name, Access::Ask);
+            } else {
+                let access = Access::Password(password.into());
+                c.enter_network(NetworkCommand::Join, &name, access);
+            }
+        })
     });
     ui.on_open_rename(|| {
         with_controller(|c| {

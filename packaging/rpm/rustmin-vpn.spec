@@ -1,5 +1,5 @@
 Name:           rustmin-vpn
-Version:        1.1.0
+Version:        1.2.0
 Release:        1%{?dist}
 Summary:        Unofficial native Linux client compatible with Radmin VPN
 # The licences of the Rust crates inside the programs are in THIRD_PARTY_LICENSES.txt.
@@ -84,6 +84,9 @@ fi
 %doc %{_datadir}/doc/%{name}
 
 %changelog
+* Thu Dec 31 2026 Rustmin VPN project <packages@rustmin-vpn.invalid> - 1.2.0-1
+- The changes are in CHANGELOG.md.
+
 * Wed Dec 30 2026 Rustmin VPN project <packages@rustmin-vpn.invalid> - 1.1.0-1
 - The changes are in CHANGELOG.md.
 

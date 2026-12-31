@@ -288,8 +288,13 @@ async fn the_membership_is_recorded_before_the_session_is_released() {
     let joiner = {
         let ctx = ctx.clone();
         tokio::spawn(async move {
-            ctx.join_over_session(epoch, NETWORK_A, PASSWORD_A, JoinOrigin::User)
-                .await
+            ctx.join_over_session(
+                epoch,
+                NETWORK_A,
+                JoinAccess::Password(PASSWORD_A),
+                JoinOrigin::User,
+            )
+            .await
         })
     };
     wait_until("join confirmed", Duration::from_secs(5), async || {

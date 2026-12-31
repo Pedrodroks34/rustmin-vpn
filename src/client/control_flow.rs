@@ -2,9 +2,9 @@ use crate::client::identity::DeviceIdentity;
 use crate::client::interrupt::{ControlStreams, RegisteredStream};
 use crate::protocol::chat::{ChatCommand, ChatReply};
 use crate::protocol::control::{
-    build_login_payload, ClientOp, CloseReason, JoinContinuation, JoinRequest, JoinStatus,
-    NetworkActionCode, NetworkChange, NetworkResponse, NewConnection, PublicNetworks,
-    ServerMessage, ServerOp, CLIENT_DIRECTION, MAX_SELECTOR,
+    build_login_payload, ClientOp, CloseReason, JoinContinuation, JoinRequest, NetworkActionCode,
+    NetworkChange, NetworkResponse, NewConnection, PublicNetworks, PublicSearch, ServerMessage,
+    ServerOp, CLIENT_DIRECTION, MAX_SELECTOR,
 };
 use crate::protocol::tlv::TlvEncoder;
 use crate::session::secure_session;
@@ -99,6 +99,8 @@ pub enum ControlFlowError {
     UnexpectedMessage { op: u32 },
     #[error("the server redirected to {addr:?}")]
     RedirectRequested { addr: Option<String> },
+    #[error("the server refused: {0}")]
+    Refused(crate::protocol::control::ErrorCode),
     #[error("the server refused the registration")]
     RegistrationRejected,
     #[error("identity not found: run `rustmin register` first")]
@@ -123,6 +125,31 @@ impl ControlFlowError {
             ControlFlowError::ClosedByServer(Some(CloseReason::OtherInstance))
         )
     }
+}
+
+#[derive(Clone, Copy)]
+pub enum JoinAccess<'a> {
+    Password(&'a str),
+    /// Waits for an administrator of the network.
+    Ask,
+    /// A public network of the official service.
+    Public,
+}
+
+/// What the server keeps to check the password of a network. It allows guesses of the password.
+pub(crate) fn password_verifier(name: &str, password: &str) -> Result<Vec<u8>, ControlFlowError> {
+    let identity = crate::sh::network_id(name)
+        .map_err(|e| ControlFlowError::Session(format!("invalid network name: {e}")))?;
+    let mut nul_terminated_password =
+        zeroize::Zeroizing::new(Vec::with_capacity(password.len() + 1));
+    nul_terminated_password.extend_from_slice(password.as_bytes());
+    nul_terminated_password.push(0);
+    let mut salt = [0u8; crate::sh::VERIFIER_SALT_LENGTH];
+    openssl::rand::rand_bytes(&mut salt).map_err(|e| ControlFlowError::Crypto(e.to_string()))?;
+    let mut blob = [0u8; crate::sh::MAX_VERIFIER_BLOB];
+    let size = crate::sh::verifier_blob(identity, &nul_terminated_password, &salt, &mut blob)
+        .map_err(|e| ControlFlowError::Crypto(e.to_string()))?;
+    Ok(blob[..size].to_vec())
 }
 
 /// The caller sees the stream before the handshake, so it can register it for interruption. All
@@ -415,7 +442,6 @@ impl ControlSession {
                 | ServerMessage::NetworkResponse(_)
                 | ServerMessage::JoinStep(_)
                 | ServerMessage::NetworksChanges(_)
-                | ServerMessage::JoinApproved(_)
                 | ServerMessage::Refusal(_)
                 | ServerMessage::PublicNetworks(_)
                 | ServerMessage::NewConnection(_)
@@ -566,22 +592,28 @@ impl ControlSession {
             .map_err(|e| ControlFlowError::Io(e.to_string()))
     }
 
-    pub fn await_public_networks(
+    pub(crate) fn search_public_networks(
         &mut self,
+        search: &PublicSearch,
         window: Duration,
-    ) -> Result<Option<PublicNetworks>, ControlFlowError> {
-        let deadline = std::time::Instant::now() + window;
-        loop {
-            if std::time::Instant::now() > deadline {
-                return Ok(None);
+    ) -> Result<PublicNetworks, ControlFlowError> {
+        let payload = search
+            .encode()
+            .map_err(|error| ControlFlowError::Session(error.to_string()))?;
+        self.send_broker(&payload)?;
+        let start = std::time::Instant::now();
+        while start.elapsed() < window {
+            if !self.wait_readable(Duration::from_millis(100)) {
+                continue;
             }
             match self.receive_message()? {
-                ServerMessage::PublicNetworks(p) => return Ok(Some(p)),
-                other => {
-                    self.process_message(other)?;
-                }
+                ServerMessage::PublicNetworks(found) if found.id == search.id => return Ok(found),
+                other => self.process_message(other)?,
             }
         }
+        Err(ControlFlowError::Session(
+            "timeout while waiting for the public networks".into(),
+        ))
     }
 
     pub fn await_network_response(
@@ -665,18 +697,7 @@ impl ControlSession {
         request_id: u64,
         window: Duration,
     ) -> Result<crate::protocol::control::NetworkResponseOutcome, ControlFlowError> {
-        let identity = crate::sh::network_id(name)
-            .map_err(|e| ControlFlowError::Session(format!("invalid network name: {e}")))?;
-        let mut nul_terminated_password =
-            zeroize::Zeroizing::new(Vec::with_capacity(password.len() + 1));
-        nul_terminated_password.extend_from_slice(password.as_bytes());
-        nul_terminated_password.push(0);
-        let mut salt = [0u8; crate::sh::VERIFIER_SALT_LENGTH];
-        openssl::rand::rand_bytes(&mut salt)
-            .map_err(|e| ControlFlowError::Crypto(e.to_string()))?;
-        let mut blob = [0u8; crate::sh::MAX_VERIFIER_BLOB];
-        let size = crate::sh::verifier_blob(identity, &nul_terminated_password, &salt, &mut blob)
-            .map_err(|e| ControlFlowError::Crypto(e.to_string()))?;
+        let verifier = password_verifier(name, password)?;
         if request_id == 0 || request_id > u64::from(u32::MAX) {
             return Err(ControlFlowError::Session("request id out of range".into()));
         }
@@ -685,15 +706,11 @@ impl ControlSession {
             id: request_id,
             context,
             name: name.to_string(),
-            kind: crate::protocol::control::NetworkKind::Private {
-                verifier: blob[..size].to_vec(),
-            },
+            verifier,
         };
-        let mut buf = vec![0u8; 4096];
         let payload = creation
-            .encode(&mut buf)
-            .map_err(|e| ControlFlowError::Session(e.to_string()))?
-            .to_vec();
+            .encode()
+            .map_err(|e| ControlFlowError::Session(e.to_string()))?;
         let request = crate::protocol::control::ManageNetworkRequest {
             action: crate::protocol::control::NetworkActionCode::Create,
             request_id,
@@ -701,6 +718,8 @@ impl ControlSession {
             nid: [0; 16],
             name: name.to_string(),
             rid: None,
+            enable: None,
+            settings: None,
         };
         self.send_broker(&payload)?;
         let start = std::time::Instant::now();
@@ -762,23 +781,28 @@ impl ControlSession {
     pub fn join_network(
         &mut self,
         name: &str,
-        password: &str,
+        access: JoinAccess<'_>,
     ) -> Result<NetworkResponse, ControlFlowError> {
         let identity = crate::sh::network_id(name)
             .map_err(|e| ControlFlowError::Session(format!("invalid network name: {e}")))?;
-        // One allocation of the full size: growing would leave a copy that nobody wipes.
-        let mut password_buf = zeroize::Zeroizing::new(Vec::with_capacity(password.len() + 1));
-        password_buf.extend_from_slice(password.as_bytes());
-        password_buf.push(0);
-        let mut secret = zeroize::Zeroizing::new([0u8; 64]);
-        openssl::rand::rand_bytes(&mut secret[..])
-            .map_err(|e| ControlFlowError::Crypto(e.to_string()))?;
-        let mut sh =
-            crate::session::secure_session::ShClient::new(identity, &password_buf, &secret[..])
-                .map_err(|e| ControlFlowError::Session(format!("SH of the network: {e}")))?;
-
-        let mut hello_buf = [0u8; 20];
-        let hello = sh.hello(&mut hello_buf).to_vec();
+        let mut hello = None;
+        let mut sh = None;
+        if let JoinAccess::Password(password) = access {
+            // One allocation of the full size: growing would leave a copy that nobody wipes.
+            let mut password_buf = zeroize::Zeroizing::new(Vec::with_capacity(password.len() + 1));
+            password_buf.extend_from_slice(password.as_bytes());
+            password_buf.push(0);
+            let mut secret = zeroize::Zeroizing::new([0u8; 64]);
+            openssl::rand::rand_bytes(&mut secret[..])
+                .map_err(|e| ControlFlowError::Crypto(e.to_string()))?;
+            let mut proof =
+                crate::session::secure_session::ShClient::new(identity, &password_buf, &secret[..])
+                    .map_err(|e| ControlFlowError::Session(format!("SH of the network: {e}")))?;
+            let mut hello_buf = [0u8; 20];
+            hello = Some(proof.hello(&mut hello_buf).to_vec());
+            sh = Some(proof);
+        }
+        let private_network = sh.is_some();
 
         let mut id_buf = [0u8; 8];
         openssl::rand::rand_bytes(&mut id_buf)
@@ -792,7 +816,8 @@ impl ControlSession {
         let mut buf = vec![0u8; 4096];
         let request = JoinRequest {
             name: name.to_string(),
-            hello: Some(hello),
+            public: matches!(access, JoinAccess::Public),
+            hello,
             id,
             sequence,
         };
@@ -803,7 +828,6 @@ impl ControlSession {
         self.send_broker(&payload)?;
 
         let mut proven = false;
-        let private_network = true;
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         loop {
             if std::time::Instant::now() > deadline {
@@ -813,13 +837,18 @@ impl ControlSession {
             }
             let msg = self.receive_message()?;
             match msg {
+                // A late answer to an earlier request that was given up.
+                ServerMessage::JoinStep(step) if step.id != 0 && !same_request(step.id, id) => {}
                 ServerMessage::JoinStep(step) => {
-                    if step.status != JoinStatus::Ok {
-                        return Err(ControlFlowError::Session(format!(
-                            "the server refused to let this device in: status {:?}",
-                            step.status
-                        )));
+                    if let Some(code) = step.refused {
+                        return Err(ControlFlowError::Refused(code));
                     }
+                    let Some(sh) = sh.as_mut() else {
+                        return Err(ControlFlowError::Session(
+                            "the server started a password proof that was not asked for"
+                                .to_string(),
+                        ));
+                    };
                     if step.blob.len() < 8 {
                         return Err(ControlFlowError::Session(
                             "join step without an SH blob".to_string(),
@@ -892,14 +921,15 @@ impl ControlSession {
                         }
                     }
                 }
-                ServerMessage::Networks(n) => {
+                // Without a password only the answer says if this device waits for an administrator.
+                ServerMessage::Networks(n) if private_network => {
                     if let Some(network) = n
                         .networks_list
                         .iter()
                         .find(|network| network.name == name)
                         .cloned()
                     {
-                        if private_network && !proven {
+                        if !proven {
                             return Err(ControlFlowError::Session(
                                 "the network was confirmed before the proof of the server"
                                     .to_string(),
@@ -915,7 +945,7 @@ impl ControlSession {
                     }
                     self.push_pending(ServerMessage::Networks(n))?;
                 }
-                ServerMessage::NetworksChanges(nc) => {
+                ServerMessage::NetworksChanges(nc) if private_network => {
                     if let Some(network) = nc.changes.iter().find_map(|change| match change {
                         crate::protocol::control::NetworkChange::NetworkUpsert(network)
                             if network.name == name =>
@@ -924,11 +954,13 @@ impl ControlSession {
                                 nid: network.nid,
                                 name: network.name.clone(),
                                 role: network.role,
+                                options: network.options,
+                                flags: Default::default(),
                             })
                         }
                         _ => None,
                     }) {
-                        if private_network && !proven {
+                        if !proven {
                             return Err(ControlFlowError::Session(
                                 "the network was confirmed before the proof of the server"
                                     .to_string(),
@@ -945,15 +977,12 @@ impl ControlSession {
                     self.push_pending(ServerMessage::NetworksChanges(nc))?;
                 }
                 ServerMessage::NetworkResponse(r) => {
-                    if r.action != NetworkActionCode::Join {
+                    if r.action != NetworkActionCode::Join || !same_request(r.id, id) {
                         self.push_pending(ServerMessage::NetworkResponse(r))?;
                         continue;
                     }
                     if let Some(error) = r.error_code {
-                        return Err(ControlFlowError::Session(format!(
-                            "joining the network was refused: error {:?}",
-                            error
-                        )));
+                        return Err(ControlFlowError::Refused(error));
                     }
                     if private_network && !proven {
                         return Err(ControlFlowError::Session(
@@ -967,9 +996,6 @@ impl ControlSession {
                         self.push_pending(ServerMessage::NetworkResponse(confirmation))?;
                     }
                     return Ok(r);
-                }
-                ServerMessage::JoinApproved(approved) => {
-                    self.push_pending(ServerMessage::JoinApproved(approved))?;
                 }
                 ServerMessage::SessionClosed(e) => {
                     return Err(ControlFlowError::ClosedByServer(e.reason));
@@ -1303,6 +1329,11 @@ impl From<std::io::Error> for ControlFlowError {
     fn from(e: std::io::Error) -> Self {
         ControlFlowError::Io(e.to_string())
     }
+}
+
+/// The official server returns only the lower half of the number in the steps of a join.
+fn same_request(answered: u64, asked: u64) -> bool {
+    answered as u32 == asked as u32
 }
 
 #[cfg(test)]

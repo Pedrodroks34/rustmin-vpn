@@ -46,11 +46,12 @@ impl rustmin_vpn::daemon::ipc::IpcHandler for TwoNetworks {
         &self,
         command: IpcCommand,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = IpcResponse> + Send + '_>> {
-        let network = |name: &str, nid: &str, id| Membership {
-            name: name.to_string(),
-            nid: nid.to_string(),
-            id,
-            peers: Vec::new(),
+        // An older daemon does not send the newer fields.
+        let network = |name: &str, nid: &str, id: u64| -> Membership {
+            serde_json::from_value(serde_json::json!({
+                "name": name, "nid": nid, "id": id, "peers": [],
+            }))
+            .unwrap()
         };
         Box::pin(async move {
             let online = self.online.load(std::sync::atomic::Ordering::SeqCst);
@@ -81,6 +82,7 @@ impl rustmin_vpn::daemon::ipc::IpcHandler for TwoNetworks {
                     broker_rtt_us: None,
                     vpn: Default::default(),
                     chats: Vec::new(),
+                    firewall: None,
                 };
             }
             self.asked.lock().unwrap().push(command);

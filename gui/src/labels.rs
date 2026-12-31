@@ -1,4 +1,4 @@
-use crate::backend::wire::TransportMode;
+use crate::backend::wire::{MemberRole, Standing, TransportMode};
 use crate::outcome::{Cause, Failure, NetworkCommand};
 use crate::preferences::Language;
 use crate::presenter::{ActivityEvent, EventKind, PeerDisplayState, PeerView};
@@ -449,7 +449,7 @@ pub fn file_problem(language: Language, kind: ErrorKind, text: &str) -> String {
 }
 
 /// The history keeps what failed as a key and a name, because the language can change.
-const OPERATIONS: [(&str, &str, &str); 9] = [
+const OPERATIONS: [(&str, &str, &str); 10] = [
     (
         "power-on",
         "Couldn't turn the VPN on",
@@ -469,6 +469,11 @@ const OPERATIONS: [(&str, &str, &str); 9] = [
         "join",
         "Couldn't join {s}",
         "Não foi possível entrar em {s}",
+    ),
+    (
+        "ask",
+        "Couldn't ask to join {s}",
+        "Não foi possível pedir para entrar em {s}",
     ),
     (
         "create",
@@ -516,6 +521,7 @@ pub fn power_operation(on: bool, failure: &Failure) -> Option<(String, Option<St
 pub fn network_operation(command: NetworkCommand, name: &str) -> String {
     let key = match command {
         NetworkCommand::Join => "join",
+        NetworkCommand::Ask => "ask",
         NetworkCommand::Create => "create",
         NetworkCommand::Leave => "leave",
         NetworkCommand::Delete => "delete",
@@ -535,6 +541,11 @@ pub fn peer_operation(command: PeerCommand, name: &str) -> String {
 pub fn network_done(language: Language, command: NetworkCommand, name: &str) -> (String, i32) {
     let (en, pt, tone) = match command {
         NetworkCommand::Join => ("Joined {s}", "Entrou em {s}", 0),
+        NetworkCommand::Ask => (
+            "Asked to join {s}. An administrator has to accept it",
+            "Pediu para entrar em {s}. Um administrador precisa aceitar",
+            0,
+        ),
         NetworkCommand::Create => ("Created {s}", "Criou {s}", 0),
         NetworkCommand::Leave => ("Left {s}", "Saiu de {s}", 4),
         NetworkCommand::Delete => ("Deleted {s}", "Excluiu {s}", 4),
@@ -546,6 +557,7 @@ pub fn network_done(language: Language, command: NetworkCommand, name: &str) -> 
 pub fn network_busy(language: Language, command: NetworkCommand, name: &str) -> String {
     let (en, pt) = match command {
         NetworkCommand::Join => ("Joining {s}…", "Entrando em {s}…"),
+        NetworkCommand::Ask => ("Asking to join {s}…", "Pedindo para entrar em {s}…"),
         NetworkCommand::Create => ("Creating {s}…", "Criando {s}…"),
         NetworkCommand::Leave => ("Leaving {s}…", "Saindo de {s}…"),
         NetworkCommand::Delete => ("Deleting {s}…", "Excluindo {s}…"),
@@ -597,12 +609,28 @@ pub fn peer_command_undecided(language: Language, command: PeerCommand, name: &s
     )
 }
 
-pub fn leave_warning(language: Language, members: usize) -> String {
-    let again = pick(
-        language,
-        "To rejoin you'll need the network password.",
-        "Para voltar, vai precisar da senha da rede.",
-    );
+pub fn leave_warning(language: Language, members: usize, standing: &Standing) -> String {
+    if standing.role == MemberRole::Pending {
+        return pick(
+            language,
+            "This takes back your request to join.",
+            "Isto retira o seu pedido para entrar.",
+        )
+        .to_string();
+    }
+    let again = if standing.public {
+        pick(
+            language,
+            "You can join this public network again at any time.",
+            "Você pode entrar de novo nesta rede pública quando quiser.",
+        )
+    } else {
+        pick(
+            language,
+            "To rejoin you'll need the network password.",
+            "Para voltar, vai precisar da senha da rede.",
+        )
+    };
     let closes = match (language, members) {
         (_, 0) => return again.to_string(),
         (Language::PtBr, 1) => "A conexão com o outro membro desta rede fecha.".to_string(),

@@ -131,7 +131,8 @@ fn msg_snapshot(e: &BrokerState, extra_networks: &[(&str, [u8; 16])]) -> Vec<u8>
             enc.open(TAG_NETWORK_CONTAINER).unwrap();
             enc.guid(TAG_NID, nid).unwrap();
             enc.text(TAG_NETWORK_NAME, name).unwrap();
-            enc.int32(TAG_ROLE, 0).unwrap();
+            let role = !e.applicant_in.contains(nid);
+            enc.int32(TAG_ROLE, role.into()).unwrap();
             e.chat.list_network(&mut enc, nid);
             enc.close().unwrap();
         }
@@ -141,7 +142,7 @@ fn msg_snapshot(e: &BrokerState, extra_networks: &[(&str, [u8; 16])]) -> Vec<u8>
         enc.open(TAG_NETWORK_CONTAINER).unwrap();
         enc.guid(TAG_NID, nid).unwrap();
         enc.text(TAG_NETWORK_NAME, name).unwrap();
-        enc.int32(TAG_ROLE, 0).unwrap();
+        enc.int32(TAG_ROLE, 1).unwrap();
         enc.close().unwrap();
     }
     for (rid, vip, nids) in &e.links {
@@ -149,15 +150,18 @@ fn msg_snapshot(e: &BrokerState, extra_networks: &[(&str, [u8; 16])]) -> Vec<u8>
         if active_items.is_empty() {
             continue;
         }
-        enc.open(TAG_PEER_ENTRY).unwrap();
-        enc.int64(TAG_RID, *rid).unwrap();
-        enc.int32(TAG_VIP, u32::from_be_bytes(*vip)).unwrap();
-        enc.text(TAG_NODE_NAME, &format!("peer-{rid}")).unwrap();
-        enc.close().unwrap();
+        if !active_items.iter().all(|nid| e.applicant_in.contains(*nid)) {
+            enc.open(TAG_PEER_ENTRY).unwrap();
+            enc.int64(TAG_RID, *rid).unwrap();
+            enc.int32(TAG_VIP, u32::from_be_bytes(*vip)).unwrap();
+            enc.text(TAG_NODE_NAME, &format!("peer-{rid}")).unwrap();
+            enc.close().unwrap();
+        }
         for nid in active_items {
             enc.open(TAG_MEMBERSHIP).unwrap();
             enc.guid(TAG_NID, nid).unwrap();
             enc.int64(TAG_RID, *rid).unwrap();
+            enc.int32(TAG_ROLE, 1).unwrap();
             enc.close().unwrap();
         }
     }
@@ -176,6 +180,7 @@ fn msg_member_upsert(nid: [u8; 16], rid: u64, vip: [u8; 4]) -> Vec<u8> {
     enc.int32(TAG_VIP, u32::from_be_bytes(vip)).unwrap();
     enc.text(TAG_NODE_NAME, &format!("peer-{rid}")).unwrap();
     enc.text(TAG_SERVER_TEXT, "127.0.0.1").unwrap();
+    enc.int32(TAG_ROLE, 1).unwrap();
     enc.int32(TAG_PRESENCE, 1).unwrap();
     enc.close().unwrap();
     enc.close().unwrap();
@@ -216,6 +221,7 @@ fn msg_join_response_with_snapshot(
         enc.open(TAG_MEMBERSHIP).unwrap();
         enc.guid(TAG_NID, &nid).unwrap();
         enc.int64(TAG_RID, *rid).unwrap();
+        enc.int32(TAG_ROLE, 1).unwrap();
         enc.close().unwrap();
     }
     enc.close().unwrap();
@@ -244,7 +250,8 @@ fn msg_join_step(id: u64, sequence: u32, status: u64, blob: &[u8]) -> Vec<u8> {
     enc.message(SERVER_DIRECTION, ServerOp::JoinStep as u32)
         .unwrap();
     enc.open(TAG_JOIN_REQUEST).unwrap();
-    enc.int64(TAG_REQUEST_ID, id).unwrap();
+    // Like the official server.
+    enc.int64(TAG_REQUEST_ID, id & 0xFFFF_FFFF).unwrap();
     enc.int32(TAG_SEQUENCE, sequence).unwrap();
     enc.int64(TAG_JOIN_STATUS, status).unwrap();
     enc.blob(TAG_BLOB_SH, blob).unwrap();
@@ -278,6 +285,11 @@ struct BrokerState {
     rename: RenameMode,
     renames: Vec<String>,
     chat: control_hardening_tests::chat_tests::ChatServer,
+    /// The management requests as they came, and the code of a refusal.
+    managed: Vec<Vec<(u32, Vec<u8>)>>,
+    refuse_management: Option<u32>,
+    /// The login lists this device as an applicant there, and the members without an address.
+    applicant_in: BTreeSet<[u8; 16]>,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -529,7 +541,11 @@ fn serve(
             Some(52) if management_action(&msg) == Some(10) => {
                 rename_on_broker(&mut s, &msg, &state)?
             }
+            Some(52) if matches!(management_action(&msg), Some(4..=6 | 8 | 9 | 11)) => {
+                control_hardening_tests::network_admin_tests::manage(&mut s, &msg, &state)?
+            }
             Some(52) => leave_on_broker(&mut s, &msg, id, &state)?,
+            Some(43) => control_hardening_tests::network_admin_tests::search(&mut s, &msg)?,
             Some(48) => {
                 let answers = state.lock().unwrap().chat.answer(&msg);
                 for answer in answers {
@@ -558,6 +574,9 @@ fn join_on_broker(
         .ok_or_else(|| anyhow::anyhow!("request without a name"))?;
     let request_id_value = inside.get_u64(TAG_REQUEST_ID).unwrap_or(0);
     let sequence = inside.get_u32(TAG_SEQUENCE).unwrap_or(0);
+    if inside.get_buffer(TAG_BLOB_SH).is_none() {
+        return control_hardening_tests::network_admin_tests::ask(s, &inside, &name);
+    }
     let sh1 = inside
         .get_buffer(TAG_BLOB_SH)
         .ok_or_else(|| anyhow::anyhow!("request without a hello"))?
@@ -1888,7 +1907,8 @@ async fn leave_refused_by_broker_does_not_mutate_state() {
         .expect("channel PA");
     b.with_state(|e| e.refuse_leave = true);
     let r = leave_network(&ctx, NETWORK_A).await;
-    assert!(matches!(r, IpcResponse::Error { code: 503, .. }), "{r:?}");
+    // 409 is a clear refusal. 503 would mean that the result is not known.
+    assert!(matches!(r, IpcResponse::Error { code: 409, .. }), "{r:?}");
     assert_eq!(
         broker_networks(&ctx).await,
         vec![NETWORK_A.to_string(), NETWORK_B.to_string()]

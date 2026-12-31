@@ -212,6 +212,16 @@ pub enum IpcCommandId {
     ReadChat = 0x0413,
     SendChatMessage = 0x0414,
     OpenPrivateChat = 0x0415,
+    JoinWithoutPassword = 0x0416,
+    ManageNetworkApprove = 0x0417,
+    ManageNetworkMute = 0x0418,
+    UpdateNetwork = 0x0419,
+    SwitchNetwork = 0x041a,
+    BlockUser = 0x041b,
+    EditChatMessage = 0x041c,
+    DeleteChatMessage = 0x041d,
+    ReportChatMessage = 0x041e,
+    SetFirewall = 0x041f,
 }
 
 impl IpcCommandId {
@@ -251,6 +261,16 @@ impl IpcCommandId {
             0x0413 => Some(Self::ReadChat),
             0x0414 => Some(Self::SendChatMessage),
             0x0415 => Some(Self::OpenPrivateChat),
+            0x0416 => Some(Self::JoinWithoutPassword),
+            0x0417 => Some(Self::ManageNetworkApprove),
+            0x0418 => Some(Self::ManageNetworkMute),
+            0x0419 => Some(Self::UpdateNetwork),
+            0x041a => Some(Self::SwitchNetwork),
+            0x041b => Some(Self::BlockUser),
+            0x041c => Some(Self::EditChatMessage),
+            0x041d => Some(Self::DeleteChatMessage),
+            0x041e => Some(Self::ReportChatMessage),
+            0x041f => Some(Self::SetFirewall),
             _ => None,
         }
     }
@@ -269,12 +289,9 @@ pub enum NetworkAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NetworkInfo {
-    pub nid: u128,
+pub struct PublicNetwork {
     pub name: String,
-    pub network_type: String,
     pub member_count: u32,
-    pub role: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -399,10 +416,63 @@ pub enum IpcCommand {
     SendChatMessage {
         chat: u64,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply_to: Option<u64>,
     },
     /// Answers with the messages of the private chat with this device.
     OpenPrivateChat {
         rid: u64,
+    },
+    /// Joins a public network of the official service, or asks the administrators of another one.
+    JoinWithoutPassword {
+        network_name: String,
+        public: bool,
+    },
+    ManageNetworkApprove {
+        nid: u128,
+        target_rid: u64,
+    },
+    /// Only about the chat of the network.
+    ManageNetworkMute {
+        nid: u128,
+        target_rid: u64,
+        mute: bool,
+    },
+    UpdateNetwork {
+        nid: u128,
+        ask_to_join: bool,
+        closed: bool,
+        /// Only to change it.
+        password: Option<String>,
+    },
+    /// Turns one network off or on for this device, which stays a member.
+    SwitchNetwork {
+        nid: u128,
+        enable: bool,
+    },
+    /// Stops or allows the chat messages of a device.
+    BlockUser {
+        rid: u64,
+        block: bool,
+    },
+    EditChatMessage {
+        chat: u64,
+        message: u64,
+        text: String,
+    },
+    DeleteChatMessage {
+        chat: u64,
+        message: u64,
+    },
+    /// `text` may be empty.
+    ReportChatMessage {
+        chat: u64,
+        message: u64,
+        reason: crate::protocol::chat::ReportReason,
+        text: String,
+    },
+    SetFirewall {
+        rules: crate::firewall::FirewallRules,
     },
 }
 
@@ -465,6 +535,16 @@ impl IpcCommand {
             Self::ReadChat { .. } => IpcCommandId::ReadChat,
             Self::SendChatMessage { .. } => IpcCommandId::SendChatMessage,
             Self::OpenPrivateChat { .. } => IpcCommandId::OpenPrivateChat,
+            Self::JoinWithoutPassword { .. } => IpcCommandId::JoinWithoutPassword,
+            Self::ManageNetworkApprove { .. } => IpcCommandId::ManageNetworkApprove,
+            Self::ManageNetworkMute { .. } => IpcCommandId::ManageNetworkMute,
+            Self::UpdateNetwork { .. } => IpcCommandId::UpdateNetwork,
+            Self::SwitchNetwork { .. } => IpcCommandId::SwitchNetwork,
+            Self::BlockUser { .. } => IpcCommandId::BlockUser,
+            Self::EditChatMessage { .. } => IpcCommandId::EditChatMessage,
+            Self::DeleteChatMessage { .. } => IpcCommandId::DeleteChatMessage,
+            Self::ReportChatMessage { .. } => IpcCommandId::ReportChatMessage,
+            Self::SetFirewall { .. } => IpcCommandId::SetFirewall,
         }
     }
 
@@ -542,6 +622,9 @@ pub struct PresencePeer {
     pub connected_ms: Option<u64>,
     #[serde(default)]
     pub policy: PeerPolicy,
+    /// This device does not want its chat messages.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blocked: bool,
 }
 
 /// How the daemon treats the connection with one peer.
@@ -573,6 +656,22 @@ pub struct TransportMeasurement {
     pub age_ms: Option<u64>,
     /// Consecutive recent connections that were lost within a minute.
     pub early_losses: u32,
+}
+
+/// What the members may reach on this computer, as far as this program decides it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FirewallState {
+    pub mode: crate::firewall::FirewallMode,
+    #[serde(default)]
+    pub ports: Vec<crate::firewall::PortRule>,
+    /// False for an installation from before the firewall, until the user chooses.
+    pub decided: bool,
+    /// The firewall of the system decides too.
+    #[serde(default)]
+    pub system: Option<crate::firewall::SystemFirewall>,
+    /// Whether it has a rule that lets this interface in. Not always known.
+    #[serde(default)]
+    pub system_allows: Option<bool>,
 }
 
 /// The state of the VPN beyond "the interface is up".
@@ -610,6 +709,45 @@ pub struct Membership {
     pub nid: String,
     pub id: u64,
     pub peers: Vec<u64>,
+    #[serde(default)]
+    pub role: MemberRole,
+    #[serde(default)]
+    pub ask_to_join: bool,
+    #[serde(default)]
+    pub closed: bool,
+    #[serde(default)]
+    pub public: bool,
+    /// This device may not write in the chat.
+    #[serde(default)]
+    pub muted: bool,
+    /// This device turned the network off.
+    #[serde(default)]
+    pub off: bool,
+    /// Members with something to say about them. `peers` has every authorized one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<MemberState>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberRole {
+    #[default]
+    Unknown,
+    /// Asked to join and waits for an administrator.
+    Pending,
+    Member,
+    Admin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberState {
+    pub rid: u64,
+    pub name: Option<String>,
+    pub role: MemberRole,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub off: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -638,6 +776,8 @@ pub enum ChatEntryKind {
     Created,
     Joined,
     Left,
+    Muted,
+    Unmuted,
     Other,
 }
 
@@ -655,6 +795,9 @@ pub struct ChatEntry {
     pub reply_to: Option<u64>,
     pub edited: bool,
     pub deleted: bool,
+    /// The author is blocked, so there is no text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blocked: bool,
 }
 
 /// The text is private.
@@ -710,6 +853,9 @@ pub enum IpcResponse {
         vpn: VpnState,
         #[serde(default)]
         chats: Vec<ChatSummary>,
+        /// An older daemon has none.
+        #[serde(default)]
+        firewall: Option<FirewallState>,
     },
     ChatMessages {
         chat: u64,
@@ -727,7 +873,7 @@ pub enum IpcResponse {
         online: bool,
     },
     NetworkSearchResults {
-        networks: Vec<NetworkInfo>,
+        networks: Vec<PublicNetwork>,
         next_cursor: u64,
     },
     NetworkActionResult {

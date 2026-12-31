@@ -64,7 +64,12 @@ async fn own_removal_before_the_local_record_is_kept() {
     assert!(is_success(&join(&ctx, NETWORK_B, PASSWORD_B).await));
     let epoch = ctx.power_epoch.load(Ordering::SeqCst);
     let (_, recorded) = ctx
-        .join_over_session(epoch, NETWORK_A, PASSWORD_A, JoinOrigin::User)
+        .join_over_session(
+            epoch,
+            NETWORK_A,
+            JoinAccess::Password(PASSWORD_A),
+            JoinOrigin::User,
+        )
         .await
         .unwrap();
     b.push_message(msg_member_removed(NID_A, OWN_RID));

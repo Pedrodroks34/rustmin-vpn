@@ -11,7 +11,7 @@ name=rustmin-vpn-$version
 list=$(mktemp)
 trap 'rm -f "$list"' EXIT
 paths=(
-    Cargo.toml Cargo.lock LICENSE NOTICE README.md CHANGELOG.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md SUPPORT.md AGENTS.md
+    Cargo.toml Cargo.lock LICENSE NOTICE README.md README.pt-BR.md CHANGELOG.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md SUPPORT.md AGENTS.md
     src gui/Cargo.toml gui/Cargo.lock gui/build.rs gui/src gui/ui gui/lang docs packaging
     assets/png assets/svg scripts/generate_notices.py
 )

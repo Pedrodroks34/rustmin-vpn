@@ -2,6 +2,7 @@
 
 use crate::backend::client::ClientError;
 use crate::backend::format::display_name;
+use crate::backend::wire::{PortProtocol, PortRule};
 use crate::labels::{self, capitalized, pick};
 use crate::preferences::Language;
 use crate::service_text::{explain, Reason};
@@ -46,7 +47,7 @@ impl Failure {
             (Cause::Timeout, _) => true,
             (Cause::Refused(504), NetworkCommand::Create) => sent,
             (Cause::Refused(409), NetworkCommand::Create) => self.created_elsewhere(),
-            (Cause::Refused(500), NetworkCommand::Join) => {
+            (Cause::Refused(500), NetworkCommand::Join | NetworkCommand::Ask) => {
                 self.text.contains("timeout while joining the network")
             }
             (Cause::Refused(503), NetworkCommand::Leave | NetworkCommand::Delete) => {
@@ -179,6 +180,8 @@ pub fn power_cycle_failed(language: Language, failure: &Failure) -> PowerMessage
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetworkCommand {
     Join,
+    /// Asks the administrators to be let in without the password.
+    Ask,
     Create,
     Leave,
     Delete,
@@ -209,7 +212,11 @@ pub fn network_failed(
     if matches!(
         explained.reason,
         Some(
-            Reason::WrongPassword | Reason::NoSuchNetwork | Reason::NameTaken | Reason::NetworkFull
+            Reason::WrongPassword
+                | Reason::NoSuchNetwork
+                | Reason::NameTaken
+                | Reason::NeedsPassword
+                | Reason::NetworkClosed
         )
     ) {
         return explained.text;
@@ -217,6 +224,10 @@ pub fn network_failed(
     let what = match (command, language) {
         (NetworkCommand::Join, Language::PtBr) => format!("Não foi possível entrar em {name}."),
         (NetworkCommand::Join, _) => format!("Couldn't join {name}."),
+        (NetworkCommand::Ask, Language::PtBr) => {
+            format!("Não foi possível pedir para entrar em {name}.")
+        }
+        (NetworkCommand::Ask, _) => format!("Couldn't ask to join {name}."),
         (NetworkCommand::Create, Language::PtBr) => format!("Não foi possível criar {name}."),
         (NetworkCommand::Create, _) => format!("Couldn't create {name}."),
         (NetworkCommand::Leave, Language::PtBr) => format!("Não foi possível sair de {name}."),
@@ -228,6 +239,159 @@ pub fn network_failed(
         return what;
     }
     format!("{what} {}", capitalized(&explained.text))
+}
+
+/// A change that the list or the settings show when it is done. It has no question of its own
+/// after a failure, so one table has all its texts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManageCommand {
+    Approve,
+    Refuse,
+    Remove,
+    Promote,
+    Demote,
+    Mute,
+    Unmute,
+    Block,
+    Unblock,
+    SwitchOn,
+    SwitchOff,
+    UpdateNetwork,
+    Report,
+    Firewall,
+}
+
+impl ManageCommand {
+    /// Done and not done, in English and in Portuguese. `{s}` is the member or the network.
+    fn texts(self) -> [(&'static str, &'static str); 2] {
+        match self {
+            Self::Approve => [
+                ("{s} is a member now", "{s} agora é membro"),
+                (
+                    "Couldn't accept the request of {s}.",
+                    "Não foi possível aceitar o pedido de {s}.",
+                ),
+            ],
+            Self::Refuse => [
+                ("Refused the request of {s}", "Recusou o pedido de {s}"),
+                (
+                    "Couldn't refuse the request of {s}.",
+                    "Não foi possível recusar o pedido de {s}.",
+                ),
+            ],
+            Self::Remove => [
+                ("Removed {s}", "Removeu {s}"),
+                ("Couldn't remove {s}.", "Não foi possível remover {s}."),
+            ],
+            Self::Promote => [
+                ("{s} is an administrator now", "{s} agora administra a rede"),
+                (
+                    "Couldn't make {s} an administrator.",
+                    "Não foi possível tornar {s} administrador.",
+                ),
+            ],
+            Self::Demote => [
+                (
+                    "{s} is no longer an administrator",
+                    "{s} não administra mais a rede",
+                ),
+                (
+                    "Couldn't change the role of {s}.",
+                    "Não foi possível mudar o papel de {s}.",
+                ),
+            ],
+            Self::Mute => [
+                (
+                    "{s} can't write in the chat now",
+                    "{s} não pode mais escrever no chat",
+                ),
+                (
+                    "Couldn't mute {s}.",
+                    "Não foi possível tirar a voz de {s} no chat.",
+                ),
+            ],
+            Self::Unmute => [
+                (
+                    "{s} can write in the chat again",
+                    "{s} pode escrever no chat de novo",
+                ),
+                (
+                    "Couldn't unmute {s}.",
+                    "Não foi possível devolver a voz de {s} no chat.",
+                ),
+            ],
+            Self::Block => [
+                (
+                    "Blocked the messages of {s}",
+                    "Bloqueou as mensagens de {s}",
+                ),
+                ("Couldn't block {s}.", "Não foi possível bloquear {s}."),
+            ],
+            Self::Unblock => [
+                (
+                    "The messages of {s} are shown again",
+                    "As mensagens de {s} aparecem de novo",
+                ),
+                ("Couldn't unblock {s}.", "Não foi possível desbloquear {s}."),
+            ],
+            Self::SwitchOn => [
+                ("Turned {s} on", "Ligou {s}"),
+                ("Couldn't turn {s} on.", "Não foi possível ligar {s}."),
+            ],
+            Self::SwitchOff => [
+                ("Turned {s} off", "Desligou {s}"),
+                ("Couldn't turn {s} off.", "Não foi possível desligar {s}."),
+            ],
+            Self::UpdateNetwork => [
+                ("Saved the settings of {s}", "Salvou os ajustes de {s}"),
+                (
+                    "Couldn't save the settings of {s}.",
+                    "Não foi possível salvar os ajustes de {s}.",
+                ),
+            ],
+            Self::Report => [
+                ("Sent the report", "Enviou a denúncia"),
+                (
+                    "Couldn't send the report.",
+                    "Não foi possível enviar a denúncia.",
+                ),
+            ],
+            Self::Firewall => [
+                ("Changed the firewall", "Mudou o firewall"),
+                (
+                    "Couldn't change the firewall.",
+                    "Não foi possível mudar o firewall.",
+                ),
+            ],
+        }
+    }
+
+    pub fn done(self, language: Language, subject: &str) -> String {
+        let (en, pt) = self.texts()[0];
+        pick(language, en, pt).replacen("{s}", subject, 1)
+    }
+
+    /// The text, and if the command may still work.
+    pub fn failed(self, language: Language, subject: &str, failure: &Failure) -> (String, bool) {
+        // Not only the window stops waiting: the service gives up on the server before that.
+        let unknown = "timeout while waiting for the confirmation";
+        if failure.cause == Cause::Timeout || failure.text.contains(unknown) {
+            let text = pick(
+                language,
+                "No answer yet. It may still work: look at the list before you try again.",
+                "Ainda sem resposta. Pode funcionar mesmo assim: confira a lista antes de tentar de novo.",
+            );
+            return (text.to_string(), true);
+        }
+        let reason = capitalized(&failure.reason(language));
+        // The firewall is changed, and only the choice was not stored.
+        if self == Self::Firewall && failure.cause == Cause::Refused(507) {
+            return (reason, false);
+        }
+        let (en, pt) = self.texts()[1];
+        let what = pick(language, en, pt).replacen("{s}", subject, 1);
+        (format!("{what} {reason}"), false)
+    }
 }
 
 /// What to say about a new name that was not confirmed, and if the server can have it anyway.
@@ -272,6 +436,81 @@ fn name_limit(language: Language, name: &str) -> Option<String> {
     })
 }
 
+/// The most port rules that the service takes.
+const MAX_PORT_RULES: usize = 64;
+
+/// The ports as a person writes them: `25565/tcp, 27015-27030/udp`. A port without a protocol
+/// means both, because most games do not say which one they use.
+pub fn read_ports(text: &str) -> Result<Vec<PortRule>, String> {
+    let mut rules = Vec::new();
+    for part in text.split([',', ';', ' ']).filter(|part| !part.is_empty()) {
+        let wrong = || part.to_string();
+        let (range, protocol) = part.split_once('/').unwrap_or((part, ""));
+        let protocols: &[_] = match protocol.to_ascii_lowercase().as_str() {
+            "tcp" => &[PortProtocol::Tcp],
+            "udp" => &[PortProtocol::Udp],
+            "" if !part.contains('/') => &[PortProtocol::Tcp, PortProtocol::Udp],
+            _ => return Err(wrong()),
+        };
+        let (first, last) = range.split_once('-').unwrap_or((range, range));
+        let port = |text: &str| {
+            let digits = text.bytes().all(|byte| byte.is_ascii_digit());
+            text.parse::<u16>().ok().filter(|port| digits && *port > 0)
+        };
+        let (Some(first), Some(last)) = (port(first), port(last)) else {
+            return Err(wrong());
+        };
+        if first > last {
+            return Err(wrong());
+        }
+        for protocol in protocols {
+            let rule = PortRule {
+                protocol: *protocol,
+                first,
+                last,
+            };
+            if !rules.contains(&rule) {
+                rules.push(rule);
+            }
+        }
+    }
+    Ok(rules)
+}
+
+pub fn ports_text(ports: &[PortRule]) -> String {
+    let ports: Vec<String> = ports
+        .iter()
+        .map(|rule| {
+            let protocol = match rule.protocol {
+                PortProtocol::Tcp => "tcp",
+                PortProtocol::Udp => "udp",
+            };
+            if rule.first == rule.last {
+                format!("{}/{protocol}", rule.first)
+            } else {
+                format!("{}-{}/{protocol}", rule.first, rule.last)
+            }
+        })
+        .collect();
+    ports.join(", ")
+}
+
+pub fn invalid_ports(language: Language, text: &str) -> Option<String> {
+    match read_ports(text) {
+        Err(part) => Some(match language {
+            Language::PtBr => {
+                format!("“{part}” não é uma porta. Exemplo: 25565/tcp, 27015-27030/udp")
+            }
+            Language::En => format!("“{part}” is not a port. Example: 25565/tcp, 27015-27030/udp"),
+        }),
+        Ok(rules) if rules.len() > MAX_PORT_RULES => Some(match language {
+            Language::PtBr => format!("No máximo {MAX_PORT_RULES} portas ou intervalos."),
+            Language::En => format!("At most {MAX_PORT_RULES} ports or ranges."),
+        }),
+        Ok(_) => None,
+    }
+}
+
 /// The limits that the daemon applies, checked before the password leaves the window.
 pub fn invalid_network_request(
     language: Language,
@@ -307,6 +546,25 @@ pub fn invalid_network_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ports_are_read_as_people_write_them() {
+        let text = |typed: &str| read_ports(typed).map(|rules| ports_text(&rules));
+        assert_eq!(text("25565"), Ok("25565/tcp, 25565/udp".into()));
+        assert_eq!(
+            text(" 27015-27030/UDP; 25565/tcp,25565/tcp "),
+            Ok("27015-27030/udp, 25565/tcp".into())
+        );
+        assert_eq!(text(""), Ok(String::new()));
+        for wrong in [
+            "0", "65536", "20-10", "80/", "80/icmp", "a", "-5", "1-2-3", "+80/tcp",
+        ] {
+            assert_eq!(text(wrong), Err(wrong.to_string()), "{wrong}");
+        }
+        let many: Vec<String> = (1..=65).map(|port| format!("{port}/tcp")).collect();
+        assert!(invalid_ports(Language::En, &many.join(",")).is_some());
+        assert!(invalid_ports(Language::En, &many[..64].join(",")).is_none());
+    }
 
     fn refused(code: u32, text: &str) -> Failure {
         Failure {
@@ -441,10 +699,7 @@ mod tests {
             "control session failed: timeout while joining the network",
         );
         assert!(joining.undecided(NetworkCommand::Join));
-        let forbidden = refused(
-            503,
-            "The server did not confirm that this device left: Ok(Refused(Forbidden))",
-        );
+        let forbidden = refused(409, "the server refused: error Forbidden");
         assert!(!forbidden.undecided(NetworkCommand::Leave));
         assert_eq!(
             network_failed(Language::En, NetworkCommand::Leave, "casa", &forbidden),

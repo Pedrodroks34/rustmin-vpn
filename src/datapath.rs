@@ -2,7 +2,10 @@
 //! unicast goes only to the peer that owns the VIP, and a group frame received
 //! from a peer is never forwarded to another peer (the only loop protection).
 
-use crate::ethernet::{self, Mac, NodeAddr, ETHERTYPE_ARP, ETHERTYPE_IPV4, ETH_HEADER_LEN};
+use crate::ethernet::{
+    self, ipv6_for_vip, vip_for_ipv6, Mac, NodeAddr, ETHERTYPE_ARP, ETHERTYPE_IPV4, ETHERTYPE_IPV6,
+    ETH_HEADER_LEN, IPV6_HEADER_LEN,
+};
 use crate::peer::link::{PeerLink, PeerLinkParams};
 use crate::peer::secret::PeerSecret;
 use crate::Result;
@@ -112,8 +115,91 @@ pub fn classify(frame: &[u8], sender: &NodeAddr) -> FrameTarget {
                 mac: None,
             }
         }
+        ETHERTYPE_IPV6 => classify_ipv6(frame, sender).unwrap_or(FrameTarget::Discard),
         _ => FrameTarget::Discard,
     }
+}
+
+/// The same rule as for IPv4 and ARP: a peer speaks only for its own addresses. Link-local
+/// addresses do not follow from the VIP, so nothing can check them and they are dropped.
+fn classify_ipv6(frame: &[u8], sender: &NodeAddr) -> Option<FrameTarget> {
+    const TCP: u8 = 6;
+    const UDP: u8 = 17;
+    const FRAGMENT: u8 = 44;
+    const ICMP: u8 = 58;
+
+    let destination = ethernet::destination_mac(frame);
+    let packet = frame.get(ETH_HEADER_LEN..)?;
+    let header = packet.get(..IPV6_HEADER_LEN)?;
+    let length = u16::from_be_bytes([header[4], header[5]]) as usize;
+    let payload = packet.get(IPV6_HEADER_LEN..IPV6_HEADER_LEN + length)?;
+    let source: [u8; 16] = header[8..24].try_into().ok()?;
+    let target: [u8; 16] = header[24..40].try_into().ok()?;
+    if header[0] >> 4 != 6 || source != ipv6_for_vip(sender.vip) {
+        return None;
+    }
+    // Any other header could hide a neighbor message. Linux ignores one in fragments (RFC 6980).
+    let solicited = match header[6] {
+        TCP | UDP | FRAGMENT => None,
+        ICMP => solicited_address(payload, sender)?,
+        _ => return None,
+    };
+    if target[0] == 0xff {
+        let group = [0x33, 0x33, target[12], target[13], target[14], target[15]];
+        if destination != group {
+            return None;
+        }
+        return Some(match solicited {
+            Some(address) => FrameTarget::Node {
+                vip: Some(vip_for_ipv6(address)?),
+                mac: None,
+            },
+            None => FrameTarget::All,
+        });
+    }
+    if ethernet::is_group(destination) {
+        return None;
+    }
+    Some(FrameTarget::Node {
+        vip: Some(vip_for_ipv6(target)?),
+        mac: (destination != ethernet::MAC_ZERO).then_some(destination),
+    })
+}
+
+/// `None` for a message that would let a peer take an address or a route of others. Otherwise the
+/// address that a neighbor solicitation asks for.
+fn solicited_address(message: &[u8], sender: &NodeAddr) -> Option<Option<[u8; 16]>> {
+    const ROUTER_SOLICITATION: u8 = 133;
+    const ROUTER_ADVERTISEMENT: u8 = 134;
+    const SOLICITATION: u8 = 135;
+    const ADVERTISEMENT: u8 = 136;
+    const REDIRECT: u8 = 137;
+    const SOURCE_MAC: u8 = 1;
+    const TARGET_MAC: u8 = 2;
+
+    let kind = *message.first()?;
+    match kind {
+        ROUTER_SOLICITATION | ROUTER_ADVERTISEMENT | REDIRECT => return None,
+        SOLICITATION | ADVERTISEMENT => {}
+        _ => return Some(None),
+    }
+    let address: [u8; 16] = message.get(8..24)?.try_into().ok()?;
+    if kind == ADVERTISEMENT && address != ipv6_for_vip(sender.vip) {
+        return None;
+    }
+    let mut options = &message[24..];
+    while !options.is_empty() {
+        let size = *options.get(1)? as usize * 8;
+        if size == 0 {
+            return None;
+        }
+        let option = options.get(..size)?;
+        if matches!(option[0], SOURCE_MAC | TARGET_MAC) && option[2..8] != sender.mac {
+            return None;
+        }
+        options = &options[size..];
+    }
+    Some((kind == SOLICITATION).then_some(address))
 }
 
 pub fn checksum(payload: &[u8]) -> u16 {
@@ -597,17 +683,110 @@ mod tests {
     }
 
     #[test]
-    fn ipv6_and_other_ethertypes_dropped_in_strict_mode() {
+    fn other_ethertypes_are_dropped() {
         let mut frame = Vec::new();
         frame.extend_from_slice(&MAC_B);
         frame.extend_from_slice(&MAC_A);
-        frame.extend_from_slice(&0x86ddu16.to_be_bytes());
+        frame.extend_from_slice(&0x8100u16.to_be_bytes());
         frame.extend_from_slice(&[0u8; 46]);
+        assert_eq!(classify(&frame, &node(MAC_A, VIP_A)), FrameTarget::Discard);
+    }
+
+    fn ipv6_frame(to: Mac, source: [u8; 16], target: [u8; 16], next: u8, body: &[u8]) -> Vec<u8> {
+        let mut frame = [&to[..], &MAC_A, &[0x86, 0xdd, 0x60, 0, 0, 0]].concat();
+        frame.extend_from_slice(&(body.len() as u16).to_be_bytes());
+        frame.extend_from_slice(&[next, 64]);
+        frame.extend_from_slice(&source);
+        frame.extend_from_slice(&target);
+        frame.extend_from_slice(body);
+        frame
+    }
+
+    #[test]
+    fn ipv6_follows_the_rule_of_ipv4() {
+        let (a, b) = (ipv6_for_vip(VIP_A), ipv6_for_vip(VIP_B));
+        let mut link_local = [0; 16];
+        link_local[..2].copy_from_slice(&[0xfe, 0x80]);
+        let mut every_node = [0; 16];
+        (every_node[0], every_node[1], every_node[15]) = (0xff, 2, 1);
+        let every_mac = [0x33, 0x33, 0, 0, 0, 1];
+        let target = |frame: &[u8]| classify(frame, &node(MAC_A, VIP_A));
+        let to_b = FrameTarget::Node {
+            vip: Some(VIP_B),
+            mac: Some(MAC_B),
+        };
+        for next in [6, 17, 44] {
+            assert_eq!(target(&ipv6_frame(MAC_B, a, b, next, &[0; 8])), to_b);
+        }
+        assert_eq!(target(&ipv6_frame(MAC_B, a, b, 58, &[128, 0, 0, 0])), to_b);
         assert_eq!(
-            classify(&frame, &node(MAC_A, VIP_A)),
-            FrameTarget::Discard,
-            "the strict variant rejects everything that is not IPv4 or ARP"
+            target(&ipv6_frame(every_mac, a, every_node, 17, &[0; 8])),
+            FrameTarget::All
         );
+        let mut other_version = ipv6_frame(MAC_B, a, b, 17, &[0; 8]);
+        other_version[ETH_HEADER_LEN] = 0x40;
+        let whole = ipv6_frame(MAC_B, a, b, 17, &[0; 8]);
+        for refused in [
+            ipv6_frame(MAC_B, b, b, 17, &[0; 8]),
+            ipv6_frame(MAC_B, link_local, b, 17, &[0; 8]),
+            ipv6_frame(MAC_B, [0; 16], b, 17, &[0; 8]),
+            ipv6_frame(MAC_B, a, link_local, 17, &[0; 8]),
+            ipv6_frame(every_mac, a, b, 17, &[0; 8]),
+            ipv6_frame(MAC_B, a, every_node, 17, &[0; 8]),
+            ipv6_frame(MAC_B, a, b, 0, &[58, 0, 0, 0, 0, 0, 0, 0]),
+            ipv6_frame(MAC_B, a, b, 60, &[58, 0, 0, 0, 0, 0, 0, 0]),
+            ipv6_frame(MAC_B, a, b, 58, &[]),
+            other_version,
+            whole[..whole.len() - 1].to_vec(),
+            whole[..ETH_HEADER_LEN + IPV6_HEADER_LEN - 1].to_vec(),
+        ] {
+            assert_eq!(target(&refused), FrameTarget::Discard, "{refused:02x?}");
+        }
+    }
+
+    #[test]
+    fn a_peer_cannot_take_an_ipv6_neighbor_or_route_of_others() {
+        let (a, b) = (ipv6_for_vip(VIP_A), ipv6_for_vip(VIP_B));
+        let message = |kind: u8, address: [u8; 16], option: u8, mac: Mac| {
+            [
+                &[kind, 0, 0, 0, 0, 0, 0, 0][..],
+                &address,
+                &[option, 1],
+                &mac,
+            ]
+            .concat()
+        };
+        let mut group = [0; 16];
+        (group[0], group[1], group[11], group[12]) = (0xff, 2, 1, 0xff);
+        group[13..].copy_from_slice(&b[13..]);
+        let group_mac = [0x33, 0x33, 0xff, b[13], b[14], b[15]];
+        let target = |frame: &[u8]| classify(frame, &node(MAC_A, VIP_A));
+
+        let ask = message(135, b, 1, MAC_A);
+        assert_eq!(
+            target(&ipv6_frame(group_mac, a, group, 58, &ask)),
+            FrameTarget::Node {
+                vip: Some(VIP_B),
+                mac: None
+            },
+            "only the owner of the address gets the question"
+        );
+        let answer = message(136, a, 2, MAC_A);
+        assert!(target(&ipv6_frame(MAC_B, a, b, 58, &answer)).accepts(&node(MAC_B, VIP_B)));
+        for refused in [
+            message(135, b, 1, MAC_B),
+            message(136, b, 2, MAC_A),
+            message(136, a, 2, MAC_B),
+            message(133, a, 1, MAC_A),
+            message(134, a, 1, MAC_A),
+            message(137, a, 2, MAC_A),
+            answer[..23].to_vec(),
+            answer[..answer.len() - 1].to_vec(),
+            [&answer[..24], &[2, 0, 0, 0, 0, 0, 0, 0]].concat(),
+        ] {
+            let frame = ipv6_frame(MAC_B, a, b, 58, &refused);
+            assert_eq!(target(&frame), FrameTarget::Discard, "{refused:02x?}");
+        }
     }
 }
 

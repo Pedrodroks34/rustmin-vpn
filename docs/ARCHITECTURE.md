@@ -44,6 +44,7 @@ The code is in `src/daemon/ipc.rs`, `gui/src/backend/client.rs` and `gui/src/bac
 | Record encryption | `crypto/record_cipher.rs`, `session/secure_session.rs` |
 | Data plane | `datapath.rs`, `ethernet.rs` |
 | Virtual interface | `tunnel/tap.rs`, `tunnel/netlink.rs` |
+| Firewall of the virtual interface | `firewall.rs`, `daemon/firewall.rs` |
 
 Frames have one way to the wire: `PeerChannel` in `peer/channel.rs`. A transport carries sealed records and has no cipher of its own. `tests/security_single_cipher_path.rs` fails if a file of the live path refers to one.
 
@@ -53,7 +54,7 @@ Some code is not part of the running product. `discovery/` holds only a part of 
 
 1. The daemon keeps the choice of the user, on or off, in `state.json`. After a restart of the service it turns the VPN on again if it was on. A missing or damaged file means off.
 2. Turning the VPN on starts the control session, also without a frontend. A device without an identity is registered first. The identity is saved in the state directory.
-3. The daemon creates the TAP interface `rustmin0` with the address from the identity. The virtual network is `26.0.0.0/8`.
+3. The daemon sets the firewall rules and then creates the TAP interface `rustmin0` with the address from the identity. The virtual network is `26.0.0.0/8`. The IPv6 address is made from the IPv4 address, with the prefix `fdfd::/64`.
 4. The official service remembers the networks of the device and lists them at the login. The user types a password only to join a network. It stays in memory only.
 5. If the control session is lost while the VPN is on, the daemon logs in again with growing pauses of about 30 to 45 seconds at most. It joins a network again only if the service no longer lists it and the password is still in memory.
 6. Turning the VPN off stops forwarding first. It then removes the links, the interface, the memberships and the passwords from memory.
@@ -66,7 +67,15 @@ The roster from the official service decides who may exchange traffic with this 
 
 A removal that the service announces is applied at once. If a later list only leaves a member out, the daemon logs in again and uses the new list. It does this at most once per minute, or once per 10 minutes if such a list was incomplete before. Members that no session confirmed for one hour lose their access.
 
+A device can also ask to join without the password. The list then has it in the role of an applicant. An applicant is not a member: it gets no link and no traffic until an administrator accepts it. The same holds for this device while it waits.
+
+An administrator can accept, remove, promote, demote and mute members, change the settings of a network and delete it. The daemon sends the request, and the official service decides. The state of the daemon changes only when the service says so.
+
 The GUI does not decide any of this. It shows what the daemon reports.
+
+### Firewall
+
+`src/firewall.rs` writes the rules to nftables through netlink, because the unit does not let the daemon run other programs. `src/daemon/firewall.rs` keeps the choice of the user in `firewall.json`. The rules are set before the interface opens, and the interface does not open without them. [SECURITY.md](SECURITY.md#firewall-of-the-virtual-interface) has the rules in detail.
 
 ### Chat
 
@@ -90,8 +99,9 @@ The user can choose one transport for a peer: automatic, direct TCP, ENET or rel
 
 ### Data plane
 
-- Ethernet frames carry IPv4 and ARP only. IPv6 and VLAN frames are dropped.
-- The source MAC, the IPv4 source and the ARP sender must belong to the peer that sent the frame.
+- Ethernet frames carry IPv4, IPv6 and ARP only. VLAN frames are dropped.
+- The source MAC, the IPv4 or IPv6 source and the ARP sender must belong to the peer that sent the frame. Link-local IPv6 addresses do not follow from the address of the peer, so they are dropped.
+- In IPv6, only TCP, UDP, ICMPv6 and fragments pass. A neighbor message must name the addresses of its sender. Router messages and redirects are dropped.
 - Broadcast and multicast frames from this device go to every connected, authorized peer.
 - Frames from one peer are never sent on to another peer.
 - The MTU is 1500. There can be 128 links. Each link has a queue of 64 frames. A full queue drops frames and does not grow.
@@ -107,6 +117,7 @@ The GUI is a separate Cargo workspace. It does not link the root crate. It only 
 | `/etc/rustmin-vpn/config.toml` | optional daemon configuration |
 | `/var/lib/rustmin-vpn/identity` | device identity. Keep it private |
 | `/var/lib/rustmin-vpn/state.json` | whether the user wants the VPN on |
+| `/var/lib/rustmin-vpn/firewall.json` | the firewall mode and the open ports |
 | `$XDG_CONFIG_HOME/rustmin-gui/settings.json` | GUI preferences |
 | `/run/rustmin-vpn/daemon.sock` | local socket |
 

@@ -19,6 +19,9 @@ pub const CMD_ENUM_NETWORKS: u16 = 0x03f1;
 pub const CMD_GET_NODE_INFO: u16 = 0x03f2;
 pub const CMD_QUERY_STATUS: u16 = 0x03f6;
 pub const CMD_SEARCH_NETWORKS: u16 = 0x03f8;
+pub const CMD_KICK: u16 = 0x03f9;
+pub const CMD_PROMOTE: u16 = 0x03fa;
+pub const CMD_DEMOTE: u16 = 0x03fb;
 pub const CMD_LIST_PEERS: u16 = 0x03ff;
 pub const CMD_PEER_SESSION_STATUS: u16 = 0x0400;
 pub const CMD_INITIATE_PEER_HANDSHAKE: u16 = 0x0401;
@@ -33,6 +36,16 @@ pub const CMD_RENAME_DEVICE: u16 = 0x0412;
 pub const CMD_READ_CHAT: u16 = 0x0413;
 pub const CMD_SEND_CHAT_MESSAGE: u16 = 0x0414;
 pub const CMD_OPEN_PRIVATE_CHAT: u16 = 0x0415;
+pub const CMD_JOIN_WITHOUT_PASSWORD: u16 = 0x0416;
+pub const CMD_APPROVE: u16 = 0x0417;
+pub const CMD_MUTE: u16 = 0x0418;
+pub const CMD_UPDATE_NETWORK: u16 = 0x0419;
+pub const CMD_SWITCH_NETWORK: u16 = 0x041a;
+pub const CMD_BLOCK_USER: u16 = 0x041b;
+pub const CMD_EDIT_CHAT_MESSAGE: u16 = 0x041c;
+pub const CMD_DELETE_CHAT_MESSAGE: u16 = 0x041d;
+pub const CMD_REPORT_CHAT_MESSAGE: u16 = 0x041e;
+pub const CMD_SET_FIREWALL: u16 = 0x041f;
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IpcCommand {
@@ -50,9 +63,52 @@ pub enum IpcCommand {
         network_name: String,
         password: String,
     },
+    /// A public network, or a request to the administrators of another one.
+    JoinWithoutPassword {
+        network_name: String,
+        public: bool,
+    },
     CreateNetwork {
         network_name: String,
         password: String,
+    },
+    UpdateNetwork {
+        nid: u128,
+        ask_to_join: bool,
+        closed: bool,
+        password: Option<String>,
+    },
+    SwitchNetwork {
+        nid: u128,
+        enable: bool,
+    },
+    ManageNetworkApprove {
+        nid: u128,
+        target_rid: u64,
+    },
+    ManageNetworkKick {
+        nid: u128,
+        target_rid: u64,
+    },
+    ManageNetworkPromote {
+        nid: u128,
+        target_rid: u64,
+    },
+    ManageNetworkDemote {
+        nid: u128,
+        target_rid: u64,
+    },
+    ManageNetworkMute {
+        nid: u128,
+        target_rid: u64,
+        mute: bool,
+    },
+    BlockUser {
+        rid: u64,
+        block: bool,
+    },
+    SetFirewall {
+        rules: FirewallRules,
     },
     LeaveNetwork {
         network_id: u64,
@@ -96,6 +152,23 @@ pub enum IpcCommand {
     SendChatMessage {
         chat: u64,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply_to: Option<u64>,
+    },
+    EditChatMessage {
+        chat: u64,
+        message: u64,
+        text: String,
+    },
+    DeleteChatMessage {
+        chat: u64,
+        message: u64,
+    },
+    ReportChatMessage {
+        chat: u64,
+        message: u64,
+        reason: ReportReason,
+        text: String,
     },
     OpenPrivateChat {
         rid: u64,
@@ -130,6 +203,16 @@ impl IpcCommand {
             | Self::LeaveNetworkByNid { .. }
             | Self::DeleteNetworkByNid { .. } => CMD_LEAVE_NETWORK,
             Self::SearchNetworks { .. } => CMD_SEARCH_NETWORKS,
+            Self::JoinWithoutPassword { .. } => CMD_JOIN_WITHOUT_PASSWORD,
+            Self::UpdateNetwork { .. } => CMD_UPDATE_NETWORK,
+            Self::SwitchNetwork { .. } => CMD_SWITCH_NETWORK,
+            Self::ManageNetworkApprove { .. } => CMD_APPROVE,
+            Self::ManageNetworkKick { .. } => CMD_KICK,
+            Self::ManageNetworkPromote { .. } => CMD_PROMOTE,
+            Self::ManageNetworkDemote { .. } => CMD_DEMOTE,
+            Self::ManageNetworkMute { .. } => CMD_MUTE,
+            Self::BlockUser { .. } => CMD_BLOCK_USER,
+            Self::SetFirewall { .. } => CMD_SET_FIREWALL,
             Self::Disconnect => CMD_DISCONNECT,
             Self::ListPeers => CMD_LIST_PEERS,
             Self::PeerSessionStatus { .. } => CMD_PEER_SESSION_STATUS,
@@ -141,6 +224,9 @@ impl IpcCommand {
             Self::RenameDevice { .. } => CMD_RENAME_DEVICE,
             Self::ReadChat { .. } => CMD_READ_CHAT,
             Self::SendChatMessage { .. } => CMD_SEND_CHAT_MESSAGE,
+            Self::EditChatMessage { .. } => CMD_EDIT_CHAT_MESSAGE,
+            Self::DeleteChatMessage { .. } => CMD_DELETE_CHAT_MESSAGE,
+            Self::ReportChatMessage { .. } => CMD_REPORT_CHAT_MESSAGE,
             Self::OpenPrivateChat { .. } => CMD_OPEN_PRIVATE_CHAT,
             Self::DataPlaneStatus => CMD_DATA_PLANE_STATUS,
         }
@@ -159,6 +245,16 @@ impl IpcCommand {
             Self::LeaveNetwork { .. } | Self::LeaveNetworkByNid { .. } => "LeaveNetwork",
             Self::DeleteNetworkByNid { .. } => "DeleteNetworkByNid",
             Self::SearchNetworks { .. } => "SearchNetworks",
+            Self::JoinWithoutPassword { .. } => "JoinWithoutPassword",
+            Self::UpdateNetwork { .. } => "UpdateNetwork",
+            Self::SwitchNetwork { .. } => "SwitchNetwork",
+            Self::ManageNetworkApprove { .. } => "ManageNetworkApprove",
+            Self::ManageNetworkKick { .. } => "ManageNetworkKick",
+            Self::ManageNetworkPromote { .. } => "ManageNetworkPromote",
+            Self::ManageNetworkDemote { .. } => "ManageNetworkDemote",
+            Self::ManageNetworkMute { .. } => "ManageNetworkMute",
+            Self::BlockUser { .. } => "BlockUser",
+            Self::SetFirewall { .. } => "SetFirewall",
             Self::Disconnect => "Disconnect",
             Self::ListPeers => "ListPeers",
             Self::PeerSessionStatus { .. } => "PeerSessionStatus",
@@ -170,6 +266,9 @@ impl IpcCommand {
             Self::RenameDevice { .. } => "RenameDevice",
             Self::ReadChat { .. } => "ReadChat",
             Self::SendChatMessage { .. } => "SendChatMessage",
+            Self::EditChatMessage { .. } => "EditChatMessage",
+            Self::DeleteChatMessage { .. } => "DeleteChatMessage",
+            Self::ReportChatMessage { .. } => "ReportChatMessage",
             Self::OpenPrivateChat { .. } => "OpenPrivateChat",
             Self::DataPlaneStatus => "EstadoPlano",
         }
@@ -201,6 +300,116 @@ pub struct Membership {
     pub nid: String,
     pub id: u64,
     pub peers: Vec<u64>,
+    #[serde(flatten)]
+    pub standing: Standing,
+}
+
+/// What this device is in a network, and what an older service does not say.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Standing {
+    pub role: MemberRole,
+    pub ask_to_join: bool,
+    pub closed: bool,
+    pub public: bool,
+    /// This device may not write in the chat.
+    pub muted: bool,
+    /// This device turned the network off.
+    pub off: bool,
+    /// Members with something to say about them. `peers` has every one that can be reached.
+    pub members: Vec<MemberState>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberRole {
+    #[default]
+    Unknown,
+    /// Asked to join and waits for an administrator.
+    Pending,
+    Member,
+    Admin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberState {
+    pub rid: u64,
+    pub name: Option<String>,
+    pub role: MemberRole,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub off: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicNetwork {
+    pub name: String,
+    pub member_count: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportReason {
+    Other,
+    Spam,
+    Violence,
+    ChildAbuse,
+    Pornography,
+    PersonalDetails,
+    IllegalDrugs,
+    Copyright,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FirewallMode {
+    /// Members get answers and nothing else.
+    Protected,
+    /// The same, and the ports that the user chose are open.
+    Custom,
+    Unrestricted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PortProtocol {
+    Tcp,
+    Udp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortRule {
+    pub protocol: PortProtocol,
+    pub first: u16,
+    pub last: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FirewallRules {
+    pub mode: FirewallMode,
+    pub ports: Vec<PortRule>,
+}
+
+/// A firewall of the computer that decides too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SystemFirewall {
+    Ufw,
+    Firewalld,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FirewallState {
+    #[serde(flatten)]
+    pub rules: FirewallRules,
+    /// False for an installation from before the firewall, until the user chooses.
+    pub decided: bool,
+    #[serde(default)]
+    pub system: Option<SystemFirewall>,
+    /// Whether it has a rule that lets the VPN in. Not always known.
+    #[serde(default)]
+    pub system_allows: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,6 +432,9 @@ pub struct PeerEvidence {
     pub connected_ms: Option<u64>,
     #[serde(default)]
     pub policy: PeerPolicy,
+    /// This device does not want its chat messages.
+    #[serde(default)]
+    pub blocked: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -314,6 +526,9 @@ pub enum ChatEntryKind {
     Created,
     Joined,
     Left,
+    Muted,
+    Unmuted,
+    #[serde(other)]
     Other,
 }
 
@@ -329,6 +544,9 @@ pub struct ChatEntry {
     pub reply_to: Option<u64>,
     pub edited: bool,
     pub deleted: bool,
+    /// The author is blocked, so there is no text.
+    #[serde(default)]
+    pub blocked: bool,
 }
 
 /// The text is private.
@@ -401,6 +619,9 @@ pub enum IpcResponse {
         vpn: Option<VpnState>,
         #[serde(default)]
         chats: Vec<ChatSummary>,
+        /// Missing in the answer of a daemon without a firewall.
+        #[serde(default)]
+        firewall: Option<FirewallState>,
     },
     ChatMessages {
         chat: u64,
@@ -427,7 +648,7 @@ pub enum IpcResponse {
         network_id: Option<u128>,
     },
     NetworkSearchResults {
-        networks: Vec<serde_json::Value>,
+        networks: Vec<PublicNetwork>,
         next_cursor: u64,
     },
     PeerList {

@@ -8,6 +8,8 @@ pub const PEER_FRAME_HEADER_LEN: usize = 8;
 pub const MAX_PEER_FRAME_LEN: usize = 65535;
 pub const ETHERTYPE_IPV4: u16 = 0x0800;
 pub const ETHERTYPE_ARP: u16 = 0x0806;
+pub const ETHERTYPE_IPV6: u16 = 0x86dd;
+pub const IPV6_HEADER_LEN: usize = 40;
 pub const PROTO_TCP: u8 = 6;
 pub const PROTO_UDP: u8 = 17;
 
@@ -41,6 +43,19 @@ pub struct Ipv4Header {
 
 pub fn mac_for_vip(vip: [u8; 4]) -> Mac {
     [0x02, 0x1a, vip[0], vip[1], vip[2], vip[3]]
+}
+
+/// The IPv6 address that belongs to a virtual IPv4 address: `fdfd::` and its four bytes.
+pub fn ipv6_for_vip(vip: [u8; 4]) -> [u8; 16] {
+    let mut address = [0; 16];
+    address[..2].copy_from_slice(&[0xfd, 0xfd]);
+    address[12..].copy_from_slice(&vip);
+    address
+}
+
+pub fn vip_for_ipv6(address: [u8; 16]) -> Option<[u8; 4]> {
+    let vip = [address[12], address[13], address[14], address[15]];
+    (address == ipv6_for_vip(vip)).then_some(vip)
 }
 
 pub const MAC_BROADCAST: Mac = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff];

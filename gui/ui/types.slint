@@ -22,6 +22,41 @@ export struct ListRow {
     can-choose-transport: bool,
     /// The command that waits for its answer: 0 none, 1 connect, 2 disconnect, 3 connection type.
     command: int,
+    /// The network of the row, for a command.
+    nid: string,
+    /// The role of the member, or what is special about the network. Empty for most.
+    note: string,
+    /// This device is an administrator of the network.
+    can-administer: bool,
+    /// Waits for an administrator: this device on the row of a network, else the person of the row.
+    waiting: bool,
+    administrator: bool,
+    muted: bool,
+    blocked: bool,
+    off: bool,
+}
+
+export struct FoundNetwork {
+    name: string,
+    members: string,
+    /// This device is in it already.
+    listed: bool,
+}
+
+export struct FirewallInfo {
+    /// The service has a firewall and said how it is set.
+    shown: bool,
+    /// 0 protected, 1 chosen ports, 2 unrestricted, -1 when nobody has chosen yet.
+    mode: int,
+    ports: string,
+    /// The firewall of the computer, which decides too. Empty when there is none, or when it lets the VPN in.
+    system: string,
+    /// It has no rule that lets the VPN in.
+    missing-rule: bool,
+    /// Leaves the decision about the VPN to the choice in this window.
+    command: string,
+    pending: bool,
+    error: string,
 }
 
 export struct Metric {
@@ -178,6 +213,9 @@ export struct DialogState {
     undecided: bool,
     /// The text of the button that goes on.
     confirm-label: string,
+    /// The settings of a network when their dialog opens.
+    asks: bool,
+    closed: bool,
 }
 
 /// Why the window cannot reach the service, and what the person can do about it.
@@ -215,18 +253,28 @@ export struct ChatState {
     sending: bool,
     can-send: bool,
     can-retry: bool,
+    /// This device may delete the messages of the others.
+    administrator: bool,
     error: string,
+    /// 0 a new message, 1 an answer, 2 a change of an own message.
+    compose: int,
+    /// The message that is answered or changed.
+    compose-text: string,
+    /// An administrator does not let this device write here.
+    muted: bool,
 }
 
 export struct ChatLine {
+    id: string,
     /// Somebody joined or left, or the chat began.
     notice: bool,
     /// Empty when the message before is of the same author.
     author: string,
     speaker: string,
     own: bool,
-    /// The message was deleted.
+    /// The message was deleted, or its author is blocked.
     muted: bool,
+    deleted: bool,
     /// The message that this one answers.
     quote: string,
     content: string,

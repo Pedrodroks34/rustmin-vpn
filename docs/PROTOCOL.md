@@ -49,7 +49,8 @@ The first record of a message holds the operation number. The first group was us
 | 20, 21 | client, server | login, login complete |
 | 4, 17 | client, server | heartbeat |
 | 39, 40, 42 | both | join a network: request, password proof steps, approval |
-| 52, 37 | client, server | management request and its answer. Leave and the change of the device name are confirmed |
+| 52, 37 | client, server | management request and its answer. See [Administration](#administration-of-networks-o-b) |
+| 43, 45 | client, server | search for public networks |
 | 38, 41 | server | list of networks and members, changes to it |
 | 48, 47 | client, server | chat command and its answer |
 | 48 | server | chat events |
@@ -65,7 +66,6 @@ The first record of a message holds the operation number. The first group was us
 | 7 | server | public UDP address of the peer | proven in local tests across two NATs |
 | 8, 12 | server | device registered, use another server | the registration used in official tests was made by an earlier version of this client |
 | 44 | server | request refused | implemented and tested locally |
-| 43, 45 | client, server | search for public networks | not offered by this client |
 
 ### Name of a device (O, B)
 
@@ -74,25 +74,53 @@ The first record of a message holds the operation number. The first group was us
 - The official program accepts 1 to 64 UTF-16 units (B). This client has the same limit.
 - The other members get operation 41 with a record `0x132D` that holds the device number and the new name. A later login shows the new name too.
 
+### Search and joining without a password (O)
+
+- A search is operation 43 with a record `0x1332`: a request number, a cursor and the text. The answer is operation 45 with `0x1334`: the number, the cursor, the text and up to 300 records `0x1333` with the number of members and the name of a network. An empty text gives a list too. This client asks for one page only.
+- The answers to a join, operations 37 and 40, return only the lower 32 bits of the request number of operation 39.
+- A request to join without a password is operation 39 with the name, the flag `0x0B00033F` and no proof of a password. The flag is true for a public network and false for a request to the administrators.
+- The answer to a request is a success with the role "applicant". The administrators get it in operation 41. A refusal comes in operation 40.
+
+### Administration of networks (O, B)
+
+Operation 52 carries an action, a request number and the network. The names come from the official program (B). The actions were used with the official service (O).
+
+| Action | Meaning |
+|---|---|
+| 4 | remove a member, or refuse an applicant |
+| 5 | accept an applicant |
+| 6 | change the network: accept requests, closed, new password. The password is sent as an SRP verifier |
+| 7 | delete the network |
+| 8, 9 | give the administrator role, take it back |
+| 11 | turn the network on or off for the own device |
+
+- Roles in the field `0x0100030A`: 0 applicant, 1 member, 2 administrator.
+- Flags of a network in `0x010003A3`: 1 accepts requests, 2 closed, 4 public, 8 the own device is muted, 0x10 off for the own device.
+- Flags of a member in `0x010003A4`: 1 muted, 2 turned the network off. The service leaves the field out when no flag is set. That is how it tells that a network is on again or that a member is no longer muted.
+- Errors seen: 7 no join without a password or no such network, 9 no such public network, 15 closed, 16 name in use, 19 last administrator, 20 access denied, 25 no such member.
+- Operation 41 begins with `0x010003A6`, a number that grows with every message of changes. This client does not need it.
+- After an administrator accepts a device, the service sends the new role only. The field `0x0B00037E` in the record of a member says whether it is online when the newer field `0x010003A0` is not there.
+
 ### Chat (O, B)
 
-The exchange was made with the official service between two devices with this client. The names of the types come from the official window (B).
+The exchange was made with the official service, between two devices with this client and with the official Windows client. The names of the types come from the official window (B).
 
 - Each network in the list of operation 38 has a chat number `0x02000381`. A private chat is a record `0x1347` with the chat number and the record of the other device. The first `0x02000383` in both is the newest message. The meaning of further ones is not known.
 - The client sends operation 48 with a record `0x1348`: request number, context number and a record `0x1352` with the type `0x01000380` and its fields.
-- This client uses type 0 to open a private chat with a device number, type 2 to send a text with a local number that is not zero, and type 9 to get messages. Type 9 has the chat, a message number, a direction (0 for older) and a flag that includes that message. An answer has at most 100 messages, in ascending order.
+- This client uses type 0 to open a private chat with a device number, type 2 to send a text with a local number that is not zero, 3 to change a message, 4 to delete one, 5 and 6 to mute a member and allow the member again, 7 and 8 to block a member and undo it, and 9 to get messages. The service lets an administrator delete the messages of others. Type 9 has the chat, a message number, a direction (0 for older) and a flag that includes that message. An answer has at most 100 messages, in ascending order.
 - The answer is operation 47 with a record `0x1349`: both numbers, an error (0 means success) and a record `0x1351` with the result. The errors 1033 (muted) and 1037 (maintenance) are known from the program only (B).
 - Events come in operation 48 with a record `0x134C`: messages `0x1346`, a new private chat `0x1347`, a chat that ended `0x1357`. The sender gets an event for its own message too.
-- A message has the chat, a kind, its number, the author, flags and the text in UTF-8 with a zero at the end. A second message number is the one that it answers. Kind 0 is a text, 1 is the beginning of a chat, 138 and 139 say that somebody joined or left the network. The lowest flag means deleted. A field `0x04000389` is there after a change or deletion.
+- A message has the chat, a kind, its number, the author, flags and the text in UTF-8 with a zero at the end. A second message number is the one that it answers. Kind 0 is a text, 1 is the beginning of a chat, 3 and 4 say that a member was muted or may write again, 138 and 139 that somebody joined or left the network. Kinds 3 and 4 name two devices: first who did it, then the member. The lowest flag means deleted. A field `0x04000389` is there after a change or deletion.
 - The time of a message is in its number: the number divided by 2²² gives milliseconds since 1 January 2022 (UTC).
-- Change (type 3), deletion (type 4), the status "read" (type 10) and the sign that somebody is typing (type 11) worked in a test program. This client does not send them.
+- The status "read" (type 10) and the sign that somebody is typing (type 11) worked in a test program. This client does not send them.
 - The limit of 4000 UTF-16 units for a text is the one of the official window (B).
 
 ### Peer connection (O)
 
 - The service gives both sides the same connection secret. Both sides use it in an SRP exchange over the chosen transport. Encrypted records follow.
 - The peers then exchange a marker, an identifier and three service messages. They contain the service version, the device number and the MAC address. This client announces version 8 and accepts 5 or higher.
-- The MAC address is `02:1A` followed by the four bytes of the virtual IPv4 address. The official Windows client uses the same rule.
+- The MAC address of this client is `02:1A` followed by the four bytes of the virtual IPv4 address. The official Windows client 2.1.4952.2 announced another one, which begins with `02:50`. A client must use the address that the peer announces.
+- The IPv6 address of a device is `fdfd::` followed by the four bytes of its virtual IPv4 address, with a prefix of 64 bits.
 - Data records carry whole Ethernet frames. Each frame has flags and a length in front.
 - A keepalive is sent every 15 seconds. This client closes a link after 65 seconds without traffic.
 
@@ -112,7 +140,8 @@ The official service calls it UES. The client sends a 20-byte request, in the st
 
 ## Probable
 
-- Presence value 0 means offline, 1 and 5 mean online (R).
+- Presence value 0 means offline, 1 and 5 mean online (R). In the official program it is a set of flags (B): 1 is online and 2 is blocked. The flags 4, 8 and 0x10 are not understood.
+- The report of a message is chat type 13: the chat, the number of the message, a reason in `0x010003C2` and a text in `0x0E000386` (B). The reasons are 0 other, 1 spam, 2 violence, 3 child abuse, 4 pornography, 5 personal details, 6 illegal drugs, 7 copyright. It was tested with a simulated server only. A test report would go to the people who check real ones, so do not send one.
 - The network list sent after a login is complete and replaces the older one (R).
 - The answer to a join contains the network, its members and their relations (R). Part of it was seen in an official run.
 - The official Windows client forwards IPv4 broadcast in the virtual network (R). Discovery of a game server on the local network worked in one direction, from the Windows host to the Linux guest.
@@ -122,14 +151,14 @@ The official service calls it UES. The client sends a 20-byte request, in the st
 ## Unknown
 
 - The meaning of some kinds of change records in the member list. The client counts and skips them.
-- The difference between presence values 1 and 5.
-- The full meaning of a member that waits for approval.
+- The difference between presence values 1 and 5, beyond the flags above.
 - Whether every member, also an offline one, is always in the network list.
 - Whether the service sends a new full list in the middle of a session.
-- The layout of the public network search as the current service uses it.
+- How to get more than the first page of the search for public networks, and the field `0x01000341` in its answer.
+- The network flag 0x20.
+- Chat error 30. It came once, for the second of two messages sent quickly, and not again in six quick messages.
 - How the service remembers which chat messages were read. The status "read" in the chat of a network changed nothing in the list of the next login.
 - One field of operation 49, which asks for the names of devices. Without it the service ended the session. This client does not use the operation, so the author of an old message who left the networks has no name.
-- The chat types that mute, ignore and report.
 - The behaviour of versions of the Windows client that were not tested.
 - Whether the official Windows client can start a connection to this client through the relay. In the official runs over the relay, this client started it.
 

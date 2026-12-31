@@ -1,13 +1,16 @@
 mod chat;
 mod connections;
+mod firewall;
 pub mod ipc;
 mod power;
 
-use crate::client::control_flow::{ControlFlowError, HEARTBEAT_INTERVAL};
+use crate::client::control_flow::{ControlFlowError, JoinAccess, HEARTBEAT_INTERVAL};
 use crate::client::interrupt::ControlStreams;
 use crate::peer::registry::PeerRegistry;
 use crate::protocol::control::{
-    NetworkActionCode, NetworkChange, NetworkResponse, NetworksChanges,
+    ManageNetworkRequest, MemberFlags, NetworkActionCode, NetworkChange, NetworkOptions,
+    NetworkResponse, NetworkResponseOutcome, NetworkRole, NetworkSettings, NetworksChanges,
+    PRESENCE_BLOCKED, PRESENCE_ONLINE,
 };
 use crate::session::control::{ControlEvent, ControlStateMachine, ControlTransition};
 use crate::tunnel::{Tunnel, TunnelConfig};
@@ -43,6 +46,7 @@ const SLOT_RELEASE_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_MANUAL_PEERS: usize = 4096;
 const MAX_KNOWN_MEMBERS: usize = 16 * 1024;
 const MAX_NETWORKS: usize = 1024;
+const MAX_MEMBER_RECORDS: usize = 64 * 1024;
 const MAX_LEFT_NETWORKS: usize = 4096;
 /// Members that no control session confirmed for this long lose their authorization.
 const MAX_UNCONFIRMED: Duration = Duration::from_secs(60 * 60);
@@ -148,6 +152,11 @@ struct PresenceEvidence {
     networks_at_loss: std::collections::BTreeMap<String, [u8; 16]>,
     left_networks: std::collections::BTreeSet<[u8; 16]>,
     members: std::collections::BTreeMap<u64, MemberEvidence>,
+    /// Every member record of the server, also of those that are not authorized: `members` has only
+    /// the authorized ones.
+    records: std::collections::BTreeMap<([u8; 16], u64), MemberRecord>,
+    details: std::collections::BTreeMap<[u8; 16], NetworkDetails>,
+    blocked: std::collections::BTreeSet<u64>,
     /// Networks joined by name on one session generation.
     joined_on_session: (u64, std::collections::BTreeSet<String>),
     /// Session whose login snapshot was applied.
@@ -192,6 +201,37 @@ impl PresenceEvidence {
         if self.members.values().all(|m| m.generation == generation) {
             self.unconfirmed_since = None;
         }
+    }
+
+    fn forget_records_of(&mut self, nid: &[u8; 16]) {
+        self.records.retain(|(network, _), _| network != nid);
+        self.details.remove(nid);
+    }
+
+    fn peers_of(
+        &mut self,
+        rid: u64,
+    ) -> impl Iterator<Item = &mut crate::protocol::control::PeerInfo> {
+        self.records
+            .iter_mut()
+            .filter(move |((_, member), _)| *member == rid)
+            .filter_map(|(_, record)| record.peer.as_mut())
+    }
+
+    /// Whoever only asked to join has no chat there yet.
+    fn chat_networks(&self) -> std::collections::BTreeMap<String, [u8; 16]> {
+        let mut networks = self.broker_networks.clone();
+        networks.retain(|_, nid| {
+            self.details
+                .get(nid)
+                .is_none_or(|d| d.role != Some(NetworkRole::Pending))
+        });
+        networks
+    }
+
+    /// This device has no part in the network now, so nobody in it is authorized through it.
+    fn inactive(&self, nid: &[u8; 16]) -> bool {
+        self.details.get(nid).is_some_and(NetworkDetails::inactive)
     }
 
     fn remove_links_for(&mut self, nid: &[u8; 16]) -> Vec<u64> {
@@ -246,6 +286,45 @@ impl PresenceEvidence {
             true
         });
         removed
+    }
+}
+
+/// How this device is in a network, and what its administrators chose.
+#[derive(Clone, Copy, Default)]
+struct NetworkDetails {
+    role: Option<NetworkRole>,
+    flags: MemberFlags,
+    options: NetworkOptions,
+}
+
+impl NetworkDetails {
+    fn inactive(&self) -> bool {
+        self.flags.off
+            || matches!(
+                self.role,
+                Some(NetworkRole::Pending | NetworkRole::Unknown(_))
+            )
+    }
+}
+
+struct MemberRecord {
+    role: Option<NetworkRole>,
+    flags: MemberFlags,
+    peer: Option<crate::protocol::control::PeerInfo>,
+}
+
+/// Somebody who only asked to join is listed too. A device that turned the network off is a member
+/// that must not be reached through it.
+fn authorizes(role: Option<NetworkRole>, flags: MemberFlags) -> bool {
+    matches!(role, Some(NetworkRole::Member | NetworkRole::Admin)) && !flags.off
+}
+
+fn member_role(role: Option<NetworkRole>) -> ipc::MemberRole {
+    match role {
+        Some(NetworkRole::Pending) => ipc::MemberRole::Pending,
+        Some(NetworkRole::Member) => ipc::MemberRole::Member,
+        Some(NetworkRole::Admin) => ipc::MemberRole::Admin,
+        Some(NetworkRole::Unknown(_)) | None => ipc::MemberRole::Unknown,
     }
 }
 
@@ -326,6 +405,7 @@ pub struct DaemonContext {
     vpn_error: std::sync::Mutex<Option<String>>,
     last_login: std::sync::Mutex<Option<(Instant, u32)>>,
     state_dir: Option<PathBuf>,
+    firewall: std::sync::Mutex<firewall::FirewallControl>,
     expected_links: Arc<Mutex<std::collections::HashMap<u64, OfferMaterial>>>,
     request_counter: AtomicU64,
     self_ref: Mutex<Weak<DaemonContext>>,
@@ -373,15 +453,27 @@ impl DaemonContext {
         rid: Option<u64>,
         generation: Option<u64>,
     ) -> Result<crate::protocol::control::NetworkResponseOutcome> {
-        let request_id = self.next_request_id();
         let request = crate::protocol::control::ManageNetworkRequest {
             action,
-            request_id,
-            context: (request_id as u32).max(1),
+            request_id: 0,
+            context: 0,
             nid,
             name,
             rid,
+            enable: None,
+            settings: None,
         };
+        self.send_management(request, generation).await
+    }
+
+    async fn send_management(
+        &self,
+        mut request: crate::protocol::control::ManageNetworkRequest,
+        generation: Option<u64>,
+    ) -> Result<crate::protocol::control::NetworkResponseOutcome> {
+        request.request_id = self.next_request_id();
+        request.context = (request.request_id as u32).max(1);
+        let (action, nid, rid) = (request.action, request.nid, request.rid);
         let mut slot = self.control_session_slot.lock().await;
         if generation.is_some_and(|g| g != self.session_generation.load(Ordering::SeqCst)) {
             anyhow::bail!("the control session changed");
@@ -403,6 +495,9 @@ impl DaemonContext {
         if let Ok(answer) = &outcome {
             self.apply_earlier_messages(&mut active_control.session, current, None)
                 .await;
+            if let (NetworkResponseOutcome::Completed, Some(enable)) = (answer, request.enable) {
+                self.apply_switch(current, nid, enable).await;
+            }
             let kicked = rid.filter(|_| {
                 action == NetworkActionCode::Kick
                     && matches!(
@@ -472,15 +567,22 @@ impl DaemonContext {
         done: &str,
         failed: &str,
     ) -> IpcResponse {
-        use crate::protocol::control::NetworkResponseOutcome;
-        let wire_nid = nid.to_le_bytes();
-        let (success, message) = match self
-            .manage_on_broker(action, wire_nid, Some(target_rid), None)
-            .await
-        {
-            Ok(NetworkResponseOutcome::Completed) => (true, format!("{done} {nid:x}")),
+        let outcome = self
+            .manage_on_broker(action, nid.to_le_bytes(), Some(target_rid), None)
+            .await;
+        Self::management_answer(outcome, nid, done, failed)
+    }
+
+    fn management_answer(
+        outcome: Result<NetworkResponseOutcome>,
+        nid: u128,
+        done: &str,
+        failed: &str,
+    ) -> IpcResponse {
+        let (success, message) = match outcome {
+            Ok(NetworkResponseOutcome::Completed) => (true, done.to_string()),
             Ok(NetworkResponseOutcome::Refused(code)) => {
-                (false, format!("{failed}: the server refused: {code:?}"))
+                (false, format!("{failed}: the server refused: {code}"))
             }
             Ok(NetworkResponseOutcome::Created(_)) => (
                 false,
@@ -492,6 +594,215 @@ impl DaemonContext {
             success,
             message,
             network_id: Some(nid),
+        }
+    }
+
+    async fn update_network(
+        &self,
+        nid: u128,
+        ask_to_join: bool,
+        closed: bool,
+        password: Option<zeroize::Zeroizing<String>>,
+    ) -> IpcResponse {
+        let _change = self.network_change_lock.lock().await;
+        let refusal = |code, message: &str| IpcResponse::Error {
+            code,
+            message: message.to_string(),
+        };
+        if password.as_ref().is_some_and(|p| p.len() < 6) {
+            return refusal(
+                400,
+                "The password of the network must have at least 6 characters",
+            );
+        }
+        let wire_nid = nid.to_le_bytes();
+        let name = self
+            .presence
+            .lock()
+            .await
+            .broker_networks
+            .iter()
+            .find(|(_, known)| **known == wire_nid)
+            .map(|(name, _)| name.clone());
+        let Some(name) = name else {
+            return refusal(404, "This device is not a member of the network");
+        };
+        let verifier = match &password {
+            Some(password) => match tokio::task::block_in_place(|| {
+                crate::client::control_flow::password_verifier(&name, password)
+            }) {
+                Ok(verifier) => Some(verifier),
+                Err(e) => return refusal(500, &format!("The network was not changed: {e}")),
+            },
+            None => None,
+        };
+        let request = ManageNetworkRequest {
+            action: NetworkActionCode::UpdateNetwork,
+            request_id: 0,
+            context: 0,
+            nid: wire_nid,
+            name: name.clone(),
+            rid: None,
+            enable: None,
+            settings: Some(NetworkSettings {
+                ask_to_join,
+                closed,
+                verifier,
+            }),
+        };
+        let outcome = self.send_management(request, None).await;
+        if let (Ok(NetworkResponseOutcome::Completed), Some(password)) = (&outcome, password) {
+            // Used to join again when the server lost the membership.
+            if let Some(stored) = self.network_passwords.lock().await.get_mut(&name) {
+                *stored = password;
+            }
+        }
+        Self::management_answer(
+            outcome,
+            nid,
+            "The settings of the network were changed",
+            "The network was not changed",
+        )
+    }
+
+    /// The links must not wait for the message that follows the confirmation.
+    async fn apply_switch(&self, generation: u64, nid: [u8; 16], enable: bool) {
+        let mut evidence = self.presence.lock().await;
+        if generation != self.session_generation.load(Ordering::SeqCst) {
+            return;
+        }
+        let mut manager = self.peer_manager.lock().await;
+        let flags = evidence.details.get(&nid).map(|details| MemberFlags {
+            off: !enable,
+            ..details.flags
+        });
+        self.record_own_role(&mut evidence, &mut manager, generation, nid, None, flags)
+            .await;
+    }
+
+    async fn switch_network(&self, nid: u128, enable: bool) -> IpcResponse {
+        let request = ManageNetworkRequest {
+            action: NetworkActionCode::SwitchNetwork,
+            request_id: 0,
+            context: 0,
+            nid: nid.to_le_bytes(),
+            name: String::new(),
+            rid: None,
+            enable: Some(enable),
+            settings: None,
+        };
+        let outcome = self.send_management(request, None).await;
+        let (done, failed) = if enable {
+            ("The network is on", "The network could not be turned on")
+        } else {
+            (
+                "The network is off for this device",
+                "The network could not be turned off",
+            )
+        };
+        Self::management_answer(outcome, nid, done, failed)
+    }
+
+    async fn search_networks(&self, query: &str, cursor: u64) -> IpcResponse {
+        let query = query.trim();
+        if query.encode_utf16().count() > crate::protocol::control::MAX_NAME_UNITS
+            || query.chars().any(char::is_control)
+        {
+            return IpcResponse::Error {
+                code: 400,
+                message: "The search text has up to 64 characters".to_string(),
+            };
+        }
+        let search = crate::protocol::control::PublicSearch {
+            id: self.next_request_id(),
+            cursor,
+            text_value: query.to_string(),
+        };
+        let mut slot = self.control_session_slot.lock().await;
+        let generation = self.session_generation.load(Ordering::SeqCst);
+        let connected = self.connected.load(Ordering::SeqCst);
+        let Some(active_control) = slot.as_mut().filter(|_| connected) else {
+            return IpcResponse::Error {
+                code: 503,
+                message: "There is no connection to the server".to_string(),
+            };
+        };
+        let outcome = tokio::task::block_in_place(|| {
+            active_control
+                .session
+                .search_public_networks(&search, Duration::from_secs(10))
+        });
+        if outcome.is_ok() {
+            self.apply_earlier_messages(&mut active_control.session, generation, None)
+                .await;
+        }
+        self.drop_ended_session(&mut slot, generation, &outcome)
+            .await;
+        match outcome {
+            Ok(found) => IpcResponse::NetworkSearchResults {
+                networks: found
+                    .networks_list
+                    .into_iter()
+                    .map(|network| ipc::PublicNetwork {
+                        name: network.name,
+                        member_count: network.member_total,
+                    })
+                    .collect(),
+                next_cursor: found.cursor,
+            },
+            Err(e) => IpcResponse::Error {
+                code: 504,
+                message: format!("The server did not answer the search: {e}"),
+            },
+        }
+    }
+
+    async fn join_without_password(&self, name: &str, public: bool) -> IpcResponse {
+        let _change = self.network_change_lock.lock().await;
+        let epoch = match self.admit_network_request(name).await {
+            Ok(epoch) => epoch,
+            Err(refusal) => return *refusal,
+        };
+        let refusal = |code, message: String| IpcResponse::Error { code, message };
+        if let Some(other) = self.network_id_conflict(name).await {
+            return refusal(
+                409,
+                format!("the id derived from '{name}' is already in use by the network '{other}'"),
+            );
+        }
+        if self
+            .presence
+            .lock()
+            .await
+            .broker_networks
+            .contains_key(name)
+        {
+            return refusal(409, "This device is already in the network".to_string());
+        }
+        let access = if public {
+            JoinAccess::Public
+        } else {
+            JoinAccess::Ask
+        };
+        match self
+            .join_over_session(epoch, name, access, JoinOrigin::User)
+            .await
+        {
+            Ok((_, false)) => refusal(409, "The control session changed while joining".to_string()),
+            Ok((response, true)) => {
+                self.fix_identity_after_join().await;
+                let waits = response
+                    .network
+                    .is_some_and(|network| network.role == Some(NetworkRole::Pending));
+                IpcResponse::Success {
+                    message: if waits {
+                        format!("An administrator of '{name}' must approve this device")
+                    } else {
+                        format!("Joined network '{name}'")
+                    },
+                }
+            }
+            Err(e) => refusal(500, format!("The network could not be joined: {e}")),
         }
     }
 
@@ -539,7 +850,7 @@ impl DaemonContext {
         match outcome {
             Ok(NetworkResponseOutcome::Completed) => {}
             Ok(NetworkResponseOutcome::Refused(code)) => {
-                return refusal(409, format!("the server refused the new name: {code:?}"));
+                return refusal(409, format!("the server refused the new name: {code}"));
             }
             Ok(NetworkResponseOutcome::Created(_)) => {
                 return refusal(502, "unexpected answer from the server".to_string());
@@ -1344,7 +1655,8 @@ impl DaemonContext {
             ServerMessage::Chats(listed) => self.chats().list(listed),
             ServerMessage::ChatEvents(events) => {
                 let own_rid = *self.own_rid.lock().await;
-                self.chats().apply(events, own_rid);
+                let blocked = self.presence.lock().await.blocked.clone();
+                self.chats().apply(events, own_rid, &blocked);
             }
             _ => {}
         }
@@ -1522,7 +1834,7 @@ impl DaemonContext {
                 select: preferred.as_deref() == Some(name.as_str()),
             };
             match self
-                .join_over_session(epoch, &name, &password, origin)
+                .join_over_session(epoch, &name, JoinAccess::Password(&password), origin)
                 .await
             {
                 Ok((response, recorded)) => {
@@ -1714,6 +2026,10 @@ impl DaemonContext {
         while tap.as_ref().is_some_and(|tap| tap.strong_count() > 0) && Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        // An interface that is still open keeps its rules. The next start replaces them.
+        if tap.is_none_or(|tap| tap.strong_count() == 0) {
+            self.lower_firewall();
+        }
         self.power_lost.notify_one();
     }
 
@@ -1803,6 +2119,15 @@ impl DaemonContext {
             interface_name: self.config.interface.interface_name.clone(),
             ..Default::default()
         };
+        // Before the interface, which must not be open to the members for a moment.
+        if let Err(e) = self.raise_firewall() {
+            error!(error = %e, "no firewall: the interface stays closed");
+            *self.virtual_ip.lock().await = None;
+            return IpcResponse::Error {
+                code: 501,
+                message: format!("The firewall of the interface could not be set: {e}"),
+            };
+        }
         let mut t = Tunnel::new(t_cfg);
         if let Err(e) = t.open() {
             warn!("TAP interface open warning (requires root): {}", e);
@@ -2454,6 +2779,22 @@ impl DaemonContext {
         {
             evidence.left_networks.remove(&network.nid);
             evidence.contested.remove(&(0, network.nid));
+            if network.role.is_some() || !evidence.details.contains_key(&network.nid) {
+                let details = NetworkDetails {
+                    role: network.role,
+                    flags: network.flags,
+                    options: network.options,
+                };
+                let mut manager = self.peer_manager.lock().await;
+                self.record_details(
+                    &mut evidence,
+                    &mut manager,
+                    generation,
+                    network.nid,
+                    details,
+                )
+                .await;
+            }
             evidence.broker_networks.insert(network.name, network.nid);
         }
         if let Some(password) = password {
@@ -2502,6 +2843,7 @@ impl DaemonContext {
         evidence_entry
             .networks_at_loss
             .retain(|_, previous| *previous != nid);
+        evidence_entry.forget_records_of(&nid);
         for rid in evidence_entry.remove_links_for(&nid) {
             self.peer_manager.lock().await.remove_peer(rid);
             self.revoke_peer_authorization(rid).await;
@@ -2552,9 +2894,21 @@ impl DaemonContext {
             .iter()
             .map(|network| network.nid)
             .collect();
+        let own_details = |network: &crate::protocol::control::Network| NetworkDetails {
+            role: network.role,
+            flags: network.flags,
+            options: network.options,
+        };
+        let inactive: std::collections::HashSet<_> = snapshot
+            .networks_list
+            .iter()
+            .filter(|network| own_details(network).inactive())
+            .map(|network| network.nid)
+            .collect();
         let associated: std::collections::HashSet<_> = snapshot
             .memberships
             .iter()
+            .filter(|a| authorizes(a.role, a.flags) && !inactive.contains(&a.nid))
             .map(|a| (a.rid, a.nid))
             .collect();
         {
@@ -2562,14 +2916,28 @@ impl DaemonContext {
             if generation != self.session_generation.load(Ordering::SeqCst) {
                 return;
             }
-            let listed_networks: Vec<_> = snapshot
-                .networks_list
-                .into_iter()
-                .filter(|network| !evidence_entry.left_networks.contains(&network.nid))
-                .map(|network| (network.name, network.nid))
-                .take(MAX_NETWORKS)
-                .collect();
             let login = complete && evidence_entry.snapshot_generation != generation;
+            if login {
+                evidence_entry.records.clear();
+                evidence_entry.details.clear();
+                evidence_entry.blocked.clear();
+            }
+            let mut listed_networks = Vec::new();
+            for network in snapshot.networks_list.into_iter().take(MAX_NETWORKS) {
+                if evidence_entry.left_networks.contains(&network.nid) {
+                    continue;
+                }
+                let mut manager = self.peer_manager.lock().await;
+                self.record_details(
+                    &mut evidence_entry,
+                    &mut manager,
+                    generation,
+                    network.nid,
+                    own_details(&network),
+                )
+                .await;
+                listed_networks.push((network.name, network.nid));
+            }
             if login {
                 evidence_entry.snapshot_generation = generation;
                 evidence_entry.broker_networks = listed_networks.into_iter().collect();
@@ -2604,7 +2972,7 @@ impl DaemonContext {
                     contested.extend(missing.map(|nid| (0, *nid)));
                 }
                 let rosters: std::collections::HashSet<_> =
-                    associated.iter().map(|(_, nid)| *nid).collect();
+                    snapshot.memberships.iter().map(|a| a.nid).collect();
                 for (rid, member) in &evidence_entry.members {
                     if *rid == own_rid || member.generation != generation {
                         continue;
@@ -2643,6 +3011,7 @@ impl DaemonContext {
                         nid: a.nid,
                         rid: a.rid,
                         role: a.role,
+                        flags: a.flags,
                         peer: Some(peer),
                     },
                 ))
@@ -2739,7 +3108,34 @@ impl DaemonContext {
             evidence
                 .broker_networks
                 .iter()
-                .map(|(name, nid)| ipc::Membership {
+                .map(|(name, nid)| {
+                    (
+                        name,
+                        nid,
+                        evidence.details.get(nid).copied().unwrap_or_default(),
+                    )
+                })
+                .map(|(name, nid, details)| ipc::Membership {
+                    role: member_role(details.role),
+                    ask_to_join: details.options.ask_to_join,
+                    closed: details.options.closed,
+                    public: details.options.public,
+                    muted: details.flags.muted,
+                    off: details.flags.off,
+                    members: evidence
+                        .records
+                        .range((*nid, 0)..=(*nid, u64::MAX))
+                        .filter(|(_, r)| {
+                            r.role != Some(NetworkRole::Member) || r.flags != Default::default()
+                        })
+                        .map(|((_, rid), r)| ipc::MemberState {
+                            rid: *rid,
+                            name: r.peer.as_ref().map(|p| p.name.clone()),
+                            role: member_role(r.role),
+                            muted: r.flags.muted,
+                            off: r.flags.off,
+                        })
+                        .collect(),
                     name: name.clone(),
                     nid: format!("{:032x}", u128::from_le_bytes(*nid)),
                     id: network_id_from_name(name),
@@ -2823,9 +3219,9 @@ impl DaemonContext {
                 let listed = control_active && member.is_some_and(|m| m.generation == generation);
                 let presence = match member.and_then(|m| m.presence) {
                     Some(_) if !listed => Presence::Stale,
-                    Some(0) => Presence::Offline,
-                    Some(1 | 5) => Presence::Online,
-                    _ => Presence::Unknown,
+                    Some(bits) if bits & PRESENCE_ONLINE != 0 => Presence::Online,
+                    Some(_) => Presence::Offline,
+                    None => Presence::Unknown,
                 };
                 let live = plane.as_ref().and_then(|p| p.view(rid)).filter(|v| !v.dead);
                 let attempt = self.orchestrator.view(rid);
@@ -2871,6 +3267,7 @@ impl DaemonContext {
                         tx_bytes: v.tx_bytes,
                     }),
                     last_error: attempt.and_then(|a| a.failure),
+                    blocked: evidence.blocked.contains(&rid),
                 }
             })
             .collect();
@@ -2894,8 +3291,9 @@ impl DaemonContext {
                 _ => None,
             },
             vpn: self.vpn_state(powered, control_active),
+            firewall: Some(self.firewall_state()),
             chats: if control_active {
-                self.chats().summaries(&evidence.broker_networks)
+                self.chats().summaries(&evidence.chat_networks())
             } else {
                 Vec::new()
             },
@@ -2948,6 +3346,7 @@ impl DaemonContext {
             }
             true
         });
+        evidence.forget_records_of(nid);
         for rid in evidence.remove_links_for(nid) {
             manager.remove_peer(rid);
             self.revoke_peer_authorization(rid).await;
@@ -3021,6 +3420,143 @@ impl DaemonContext {
         self.cancel_acceptances(rid, false).await;
     }
 
+    /// Keeps the record of the server, and gives or ends the authorization that follows from it.
+    async fn record_member(
+        &self,
+        evidence: &mut PresenceEvidence,
+        manager: &mut PeerRegistry,
+        generation: u64,
+        m: &crate::protocol::control::MemberUpsert,
+    ) {
+        let key = (m.nid, m.rid);
+        if evidence.records.len() >= MAX_MEMBER_RECORDS && !evidence.records.contains_key(&key) {
+            warn!(rid = m.rid, "member ignored: too many member records");
+            return;
+        }
+        let observed = m.peer.as_ref().and_then(|p| p.presence);
+        if observed.is_some_and(|bits| bits & PRESENCE_BLOCKED != 0)
+            && evidence.blocked.len() < MAX_KNOWN_MEMBERS
+        {
+            evidence.blocked.insert(m.rid);
+        }
+        let known = evidence.records.remove(&key).and_then(|old| old.peer);
+        let record = MemberRecord {
+            role: m.role,
+            flags: m.flags,
+            peer: m.peer.clone().or(known),
+        };
+        evidence.records.insert(key, record);
+        if !authorizes(m.role, m.flags) || evidence.inactive(&m.nid) {
+            self.end_membership(evidence, manager, m.rid, &m.nid).await;
+            return;
+        }
+        if evidence.members.len() >= MAX_KNOWN_MEMBERS && !evidence.members.contains_key(&m.rid) {
+            warn!(rid = m.rid, "member ignored: too many known members");
+            return;
+        }
+        if manager.get(m.rid).is_none() {
+            manager.add_peer(m.rid, m.nid);
+        }
+        evidence.contested.remove(&(m.rid, m.nid));
+        let entry = evidence
+            .members
+            .entry(m.rid)
+            .or_insert_with(|| MemberEvidence {
+                generation,
+                networks: Default::default(),
+                presence: observed,
+            });
+        if entry.generation != generation {
+            entry.generation = generation;
+            entry.networks.clear();
+            entry.presence = observed;
+        } else if observed.is_some() {
+            entry.presence = observed;
+        }
+        entry.networks.insert(m.nid);
+        if let Some(plane) = self.plane.lock().await.as_ref() {
+            plane.restore_admission(m.rid);
+        }
+        if let Some(peer) = &m.peer {
+            manager.peer_discovered(m.rid);
+            self.record_roster_entry(peer.clone()).await;
+        }
+    }
+
+    /// The device stays reachable through another shared network.
+    async fn end_membership(
+        &self,
+        evidence: &mut PresenceEvidence,
+        manager: &mut PeerRegistry,
+        rid: u64,
+        nid: &[u8; 16],
+    ) {
+        if let Some(entry) = evidence.members.get_mut(&rid) {
+            entry.networks.remove(nid);
+            if !entry.networks.is_empty() {
+                return;
+            }
+        }
+        evidence.members.remove(&rid);
+        manager.remove_peer(rid);
+        self.revoke_peer_authorization(rid).await;
+    }
+
+    /// What the message leaves out stays as it was.
+    async fn record_own_role(
+        &self,
+        evidence: &mut PresenceEvidence,
+        manager: &mut PeerRegistry,
+        generation: u64,
+        nid: [u8; 16],
+        role: Option<NetworkRole>,
+        flags: Option<MemberFlags>,
+    ) {
+        if let Some(mut details) = evidence.details.get(&nid).copied() {
+            details.role = role.or(details.role);
+            details.flags = flags.unwrap_or(details.flags);
+            self.record_details(evidence, manager, generation, nid, details)
+                .await;
+        }
+    }
+
+    /// How this device is in a network. The authorization of its members begins and ends with it.
+    async fn record_details(
+        &self,
+        evidence: &mut PresenceEvidence,
+        manager: &mut PeerRegistry,
+        generation: u64,
+        own_nid: [u8; 16],
+        details: NetworkDetails,
+    ) {
+        if evidence.details.len() >= MAX_NETWORKS && !evidence.details.contains_key(&own_nid) {
+            return;
+        }
+        let before = evidence.inactive(&own_nid);
+        evidence.details.insert(own_nid, details);
+        if before == details.inactive() {
+            return;
+        }
+        let members: Vec<_> = evidence
+            .records
+            .iter()
+            .filter(|((nid, _), _)| *nid == own_nid)
+            .map(
+                |((nid, rid), record)| crate::protocol::control::MemberUpsert {
+                    nid: *nid,
+                    rid: *rid,
+                    role: record.role,
+                    flags: record.flags,
+                    peer: record.peer.clone(),
+                },
+            )
+            .collect();
+        for member in &members {
+            self.record_member(evidence, manager, generation, member)
+                .await;
+        }
+    }
+
     async fn apply_discovery(&self, generation: u64, changes: &NetworksChanges) {
         let mut evidence = self.presence.lock().await;
         if generation != self.session_generation.load(Ordering::SeqCst) {
@@ -3031,10 +3567,18 @@ impl DaemonContext {
         for change in &changes.changes {
             match change {
                 NetworkChange::NetworkUpsert(r) => {
+                    if evidence.left_networks.contains(&r.nid) {
+                        continue;
+                    }
+                    let mut details = evidence.details.get(&r.nid).copied().unwrap_or_default();
+                    details.role = r.role.or(details.role);
+                    details.options = r.options;
+                    self.record_details(&mut evidence, &mut manager, generation, r.nid, details)
+                        .await;
                     let known = evidence.broker_networks.contains_key(&r.name);
                     if !known && evidence.broker_networks.len() >= MAX_NETWORKS {
                         warn!("network ignored: too many known networks");
-                    } else if !evidence.left_networks.contains(&r.nid) {
+                    } else {
                         evidence.broker_networks.insert(r.name.clone(), r.nid);
                     }
                 }
@@ -3046,39 +3590,55 @@ impl DaemonContext {
                     if m.rid == 0 || evidence.left_networks.contains(&m.nid) {
                         continue;
                     }
-                    if evidence.members.len() >= MAX_KNOWN_MEMBERS
-                        && !evidence.members.contains_key(&m.rid)
-                    {
-                        warn!(rid = m.rid, "member ignored: too many known members");
-                        continue;
-                    }
-                    if manager.get(m.rid).is_none() {
-                        manager.add_peer(m.rid, m.nid);
-                    }
-                    evidence.contested.remove(&(m.rid, m.nid));
-                    let observed = m.peer.as_ref().and_then(|p| p.presence);
-                    let entry = evidence
-                        .members
-                        .entry(m.rid)
-                        .or_insert_with(|| MemberEvidence {
+                    if m.rid == own_rid {
+                        self.record_own_role(
+                            &mut evidence,
+                            &mut manager,
                             generation,
-                            networks: Default::default(),
-                            presence: observed,
-                        });
-                    if entry.generation != generation {
-                        entry.generation = generation;
-                        entry.networks.clear();
-                        entry.presence = observed;
-                    } else if observed.is_some() {
-                        entry.presence = observed;
+                            m.nid,
+                            m.role,
+                            None,
+                        )
+                        .await;
+                    } else {
+                        self.record_member(&mut evidence, &mut manager, generation, m)
+                            .await;
                     }
-                    entry.networks.insert(m.nid);
-                    if let Some(plane) = self.plane.lock().await.as_ref() {
-                        plane.restore_admission(m.rid);
+                }
+                // A new role, or a network that this device or a member turned on or off. The
+                // record has no address, so an unknown device stays unknown.
+                NetworkChange::RoleEvent(event) => {
+                    let peer = evidence
+                        .records
+                        .get(&(event.nid, event.target))
+                        .map(|record| record.peer.clone());
+                    if own_rid != 0 && event.target == own_rid {
+                        self.record_own_role(
+                            &mut evidence,
+                            &mut manager,
+                            generation,
+                            event.nid,
+                            event.role,
+                            Some(event.flags),
+                        )
+                        .await;
+                    } else if let Some(peer) = peer {
+                        let member = crate::protocol::control::MemberUpsert {
+                            nid: event.nid,
+                            rid: event.target,
+                            role: event.role,
+                            flags: event.flags,
+                            peer,
+                        };
+                        self.record_member(&mut evidence, &mut manager, generation, &member)
+                            .await;
                     }
-                    if let Some(peer) = &m.peer {
-                        manager.peer_discovered(m.rid);
-                        self.record_roster_entry(peer.clone()).await;
+                }
+                NetworkChange::Blocked { rid, blocked } => {
+                    if !*blocked {
+                        evidence.blocked.remove(rid);
+                    } else if evidence.blocked.len() < MAX_KNOWN_MEMBERS {
+                        evidence.blocked.insert(*rid);
                     }
                 }
                 // The server tells a kicked member about its own removal.
@@ -3087,17 +3647,14 @@ impl DaemonContext {
                         .await;
                 }
                 NetworkChange::MemberRemoved(r) => {
-                    if let Some(entry) = evidence.members.get_mut(&r.target) {
-                        entry.networks.remove(&r.nid);
-                        if !entry.networks.is_empty() {
-                            continue;
-                        }
-                    }
-                    evidence.members.remove(&r.target);
-                    manager.remove_peer(r.target);
-                    self.revoke_peer_authorization(r.target).await;
+                    evidence.records.remove(&(r.nid, r.target));
+                    self.end_membership(&mut evidence, &mut manager, r.target, &r.nid)
+                        .await;
                 }
                 NetworkChange::Presence { rid, presence } => {
+                    for peer in evidence.peers_of(*rid) {
+                        peer.presence = Some(*presence);
+                    }
                     if let Some(member) = evidence
                         .members
                         .get_mut(rid)
@@ -3113,11 +3670,13 @@ impl DaemonContext {
                     }
                 }
                 NetworkChange::MemberRenamed { rid, name } => {
+                    for peer in evidence.peers_of(*rid) {
+                        peer.name.clone_from(name);
+                    }
                     if let Some(peer) = self.roster.lock().await.get_mut(rid) {
                         peer.name.clone_from(name);
                     }
                 }
-                _ => {}
             }
         }
         self.connections.wake.notify_one();
@@ -3165,25 +3724,33 @@ impl DaemonContext {
             vip.octets(),
         ));
         *self.own_rid.lock().await = id.rid;
-        if *self.virtual_ip.lock().await != Some(vip) {
-            *self.virtual_ip.lock().await = Some(vip);
-            if !self.config.interface.mock_mode {
-                if let Some(t) = self.tunnel.lock().await.as_ref() {
-                    let name = t.config().interface_name.clone();
-                    if !name.is_empty() {
-                        use crate::tunnel::netlink::InterfaceConfigurator;
-                        let mac = crate::ethernet::mac_for_vip(vip.octets());
-                        let configured = InterfaceConfigurator::set_mac_address(&name, mac)
-                            .and_then(|()| {
-                                InterfaceConfigurator::set_ip_and_netmask(
-                                    &name,
-                                    vip,
-                                    Ipv4Addr::new(255, 0, 0, 0),
-                                )
-                            });
-                        if let Err(e) = configured {
-                            error!(error = %e, "interface keeps an address of another identity");
-                        }
+        let previous = self.virtual_ip.lock().await.replace(vip);
+        if previous != Some(vip) && !self.config.interface.mock_mode {
+            if let Some(t) = self.tunnel.lock().await.as_ref() {
+                let name = t.config().interface_name.clone();
+                if !name.is_empty() {
+                    use crate::tunnel::netlink::InterfaceConfigurator;
+                    let mac = crate::ethernet::mac_for_vip(vip.octets());
+                    let configured =
+                        InterfaceConfigurator::set_mac_address(&name, mac).and_then(|()| {
+                            InterfaceConfigurator::set_ip_and_netmask(
+                                &name,
+                                vip,
+                                Ipv4Addr::new(255, 0, 0, 0),
+                            )
+                        });
+                    if let Err(e) = configured {
+                        error!(error = %e, "interface keeps an address of another identity");
+                    }
+                    let ipv6 = previous
+                        .map_or(Ok(()), |old| {
+                            InterfaceConfigurator::change_ipv6(&name, old.octets(), false)
+                        })
+                        .and_then(|()| {
+                            InterfaceConfigurator::change_ipv6(&name, vip.octets(), true)
+                        });
+                    if let Err(e) = ipv6 {
+                        warn!(error = %e, "the interface has no virtual IPv6 address");
                     }
                 }
             }
@@ -3235,7 +3802,7 @@ impl DaemonContext {
         &self,
         epoch: u64,
         network: &str,
-        password: &str,
+        access: JoinAccess<'_>,
         origin: JoinOrigin,
     ) -> Result<(NetworkResponse, bool)> {
         let identity = self.ensure_identity().await?;
@@ -3243,7 +3810,7 @@ impl DaemonContext {
         let mut slot = self.control_session_slot.lock().await;
         let (active_control, generation) = self.session_for(&mut slot, identity, epoch).await?;
         let session = &mut active_control.session;
-        let outcome = tokio::task::block_in_place(|| session.join_network(network, password));
+        let outcome = tokio::task::block_in_place(|| session.join_network(network, access));
         let mut recorded = false;
         if let Ok(response) = &outcome {
             let joined = response.network.as_ref().map(|network| network.nid);
@@ -3254,9 +3821,16 @@ impl DaemonContext {
             self.apply_earlier_messages(session, generation, joined)
                 .await;
             if response.error_code.is_none() {
-                let (password, select) = match origin {
-                    JoinOrigin::User => (Some(password.to_string()), true),
-                    JoinOrigin::Rejoin { select } => (None, select),
+                let waits = response
+                    .network
+                    .as_ref()
+                    .is_some_and(|network| network.role == Some(NetworkRole::Pending));
+                let (password, select) = match (origin, access) {
+                    (JoinOrigin::User, JoinAccess::Password(password)) => {
+                        (Some(password.to_string()), true)
+                    }
+                    (JoinOrigin::User, _) => (None, !waits),
+                    (JoinOrigin::Rejoin { select }, _) => (None, select),
                 };
                 recorded = self
                     .record_membership(
@@ -3653,9 +4227,10 @@ impl IpcHandler for DaemonContext {
                     let generation = self.session_generation.load(Ordering::SeqCst);
                     {
                         let mut evidence = self.presence.lock().await;
+                        // Whoever waits for an administrator can still use the password.
                         if self.control_was_active()
                             && generation == self.session_generation.load(Ordering::SeqCst)
-                            && evidence.broker_networks.contains_key(&network_name)
+                            && evidence.chat_networks().contains_key(&network_name)
                         {
                             evidence.network = Some((generation, network_name.clone()));
                             *self.active_network.lock().await = Some(network_name);
@@ -3665,7 +4240,12 @@ impl IpcHandler for DaemonContext {
                         }
                     }
                     match self
-                        .join_over_session(epoch, &network_name, &password, JoinOrigin::User)
+                        .join_over_session(
+                            epoch,
+                            &network_name,
+                            JoinAccess::Password(&password),
+                            JoinOrigin::User,
+                        )
                         .await
                     {
                         Ok((response, recorded)) => {
@@ -3757,7 +4337,7 @@ impl IpcHandler for DaemonContext {
                             IpcResponse::Error {
                                 code: 409,
                                 message: format!(
-                                    "The server refused to create the network: {code_value:?}"
+                                    "The server refused to create the network: {code_value}"
                                 ),
                             }
                         }
@@ -3860,6 +4440,13 @@ impl IpcHandler for DaemonContext {
                                     .to_string(),
                             };
                         }
+                        Ok(crate::protocol::control::NetworkResponseOutcome::Refused(code)) => {
+                            info!(delete, %code, "leave refused by the broker");
+                            return IpcResponse::Error {
+                                code: 409,
+                                message: format!("the server refused: {code}"),
+                            };
+                        }
                         other => {
                             info!(delete, outcome = ?other, "leave not confirmed by the broker");
                             if other.is_err() {
@@ -3918,14 +4505,54 @@ impl IpcHandler for DaemonContext {
                         network_id: Some(network_id),
                     }
                 }
-                // The layout of the search request is not known, so nothing is sent.
                 IpcCommand::SearchNetworks { query, cursor } => {
-                    info!(?query, cursor, "SearchNetworks command refused");
-                    IpcResponse::Error {
-                        code: 501,
-                        message: "the search for public networks is not implemented".to_string(),
-                    }
+                    self.search_networks(&query, cursor).await
                 }
+                IpcCommand::JoinWithoutPassword {
+                    network_name,
+                    public,
+                } => self.join_without_password(&network_name, public).await,
+                IpcCommand::ManageNetworkApprove { nid, target_rid } => {
+                    self.manage_member(
+                        NetworkActionCode::ApproveMember,
+                        nid,
+                        target_rid,
+                        "The device is now a member of the network",
+                        "The device could not be approved",
+                    )
+                    .await
+                }
+                IpcCommand::ManageNetworkMute {
+                    nid,
+                    target_rid,
+                    mute,
+                } => self.mute_member(nid.to_le_bytes(), target_rid, mute).await,
+                IpcCommand::UpdateNetwork {
+                    nid,
+                    ask_to_join,
+                    closed,
+                    password,
+                } => {
+                    let password = password.map(zeroize::Zeroizing::new);
+                    self.update_network(nid, ask_to_join, closed, password)
+                        .await
+                }
+                IpcCommand::SwitchNetwork { nid, enable } => self.switch_network(nid, enable).await,
+                IpcCommand::BlockUser { rid, block } => self.block_user(rid, block).await,
+                IpcCommand::EditChatMessage {
+                    chat,
+                    message,
+                    text,
+                } => self.change_chat_message(chat, message, Some(&text)).await,
+                IpcCommand::DeleteChatMessage { chat, message } => {
+                    self.change_chat_message(chat, message, None).await
+                }
+                IpcCommand::ReportChatMessage {
+                    chat,
+                    message,
+                    reason,
+                    text,
+                } => self.report_message(chat, message, reason, &text).await,
                 IpcCommand::ManageNetworkKick { nid, target_rid } => {
                     self.manage_member(
                         NetworkActionCode::Kick,
@@ -4044,10 +4671,13 @@ impl IpcHandler for DaemonContext {
                     self.set_peer_transport(rid, mode).await
                 }
                 IpcCommand::RenameDevice { name } => self.rename_device(&name).await,
+                IpcCommand::SetFirewall { rules } => self.set_firewall(rules).await,
                 IpcCommand::ReadChat { chat, older } => self.read_chat(chat, older).await,
-                IpcCommand::SendChatMessage { chat, text } => {
-                    self.send_chat_message(chat, &text).await
-                }
+                IpcCommand::SendChatMessage {
+                    chat,
+                    text,
+                    reply_to,
+                } => self.send_chat_message(chat, &text, reply_to).await,
                 IpcCommand::OpenPrivateChat { rid } => self.open_private_chat(rid).await,
                 IpcCommand::OutboundAttempts => {
                     let attempts = self
@@ -4296,6 +4926,7 @@ impl Daemon {
             vpn_error: std::sync::Mutex::new(None),
             last_login: std::sync::Mutex::new(None),
             state_dir,
+            firewall: Default::default(),
             expected_links: Arc::new(Mutex::new(std::collections::HashMap::new())),
             request_counter: AtomicU64::new(0),
             self_ref: Mutex::new(Weak::new()),
@@ -4329,6 +4960,10 @@ impl Daemon {
         if let Err(e) = server.bind() {
             self.state = DaemonState::Stopped;
             return Err(e);
+        }
+        // Before the first command: it could open the interface or change the choice.
+        if let Some(dir) = &self.context.state_dir {
+            *self.context.firewall() = firewall::FirewallControl::load(dir.clone());
         }
         let handler = self.context.clone();
         let shutdown_rx = self.shutdown_tx.subscribe();
@@ -4536,7 +5171,8 @@ mod tests {
         let change = NetworkChange::MemberUpsert(MemberUpsert {
             nid,
             rid,
-            role: None,
+            role: Some(NetworkRole::Member),
+            flags: Default::default(),
             peer: Some(PeerInfo {
                 rid,
                 name: "node-a".into(),
@@ -4689,7 +5325,8 @@ mod tests {
         let change = NetworkChange::MemberUpsert(MemberUpsert {
             nid,
             rid,
-            role: None,
+            role: Some(NetworkRole::Member),
+            flags: Default::default(),
             peer: Some(PeerInfo {
                 rid,
                 name: "f1b".into(),
@@ -4814,7 +5451,8 @@ mod tests {
         let up = NetworkChange::MemberUpsert(MemberUpsert {
             nid: c.nid,
             rid: c.rid,
-            role: None,
+            role: Some(NetworkRole::Member),
+            flags: Default::default(),
             peer: Some(PeerInfo {
                 rid: c.rid,
                 name: "node-a".into(),
@@ -4844,7 +5482,8 @@ mod tests {
             NetworkChange::MemberUpsert(MemberUpsert {
                 nid: other_message,
                 rid: rid_b,
-                role: None,
+                role: Some(NetworkRole::Member),
+                flags: Default::default(),
                 peer: Some(PeerInfo {
                     rid: rid_b,
                     name: "f1b".into(),
@@ -4881,7 +5520,8 @@ mod tests {
             NetworkChange::MemberUpsert(MemberUpsert {
                 nid,
                 rid: rid_b,
-                role: None,
+                role: Some(NetworkRole::Member),
+                flags: Default::default(),
                 peer: Some(PeerInfo {
                     rid: rid_b,
                     name: "m06".into(),
@@ -4908,7 +5548,8 @@ mod tests {
             NetworkChange::MemberUpsert(MemberUpsert {
                 nid: c.nid,
                 rid: c.rid,
-                role: None,
+                role: Some(NetworkRole::Member),
+                flags: Default::default(),
                 peer: Some(PeerInfo {
                     rid: c.rid,
                     name: "m14".into(),
@@ -4956,7 +5597,8 @@ mod tests {
             NetworkChange::MemberUpsert(MemberUpsert {
                 nid: c.nid,
                 rid: rid_c,
-                role: None,
+                role: Some(NetworkRole::Member),
+                flags: Default::default(),
                 peer: Some(PeerInfo {
                     rid: rid_c,
                     name: "m15".into(),
@@ -5136,7 +5778,8 @@ mod tests {
             NetworkChange::MemberUpsert(crate::protocol::control::MemberUpsert {
                 nid: c.nid,
                 rid: c.rid,
-                role: None,
+                role: Some(NetworkRole::Member),
+                flags: Default::default(),
                 peer: None,
             }),
         )
@@ -5197,7 +5840,8 @@ mod tests {
             NetworkChange::MemberUpsert(MemberUpsert {
                 nid: nid_b,
                 rid: c.rid,
-                role: None,
+                role: Some(NetworkRole::Member),
+                flags: Default::default(),
                 peer: Some(PeerInfo {
                     rid: c.rid,
                     name: "p".into(),
@@ -5256,7 +5900,8 @@ mod tests {
             &changes(NetworkChange::MemberUpsert(MemberUpsert {
                 nid: [1; 16],
                 rid: 42,
-                role: None,
+                role: Some(NetworkRole::Member),
+                flags: Default::default(),
                 peer: Some(PeerInfo {
                     rid: 42,
                     name: "fixture".to_owned(),
@@ -5673,8 +6318,8 @@ mod tests {
             .unwrap();
 
         match resp {
-            IpcResponse::Error { code, .. } => assert_eq!(code, 501),
-            other => panic!("the search is not implemented, but answered {other:?}"),
+            IpcResponse::Error { code, .. } => assert_eq!(code, 503),
+            other => panic!("there is no session, but the answer is {other:?}"),
         }
 
         daemon.stop().await.unwrap();

@@ -12,10 +12,10 @@ const PRIVATE: u64 = 900;
 /// The chats of the local server. A network without messages has no chat here.
 #[derive(Default)]
 pub(in super::super) struct ChatServer {
-    messages: BTreeMap<u64, Vec<ChatMessage>>,
+    pub(super) messages: BTreeMap<u64, Vec<ChatMessage>>,
     refuse: Option<u32>,
     silent: bool,
-    commands: Vec<ChatCommand>,
+    pub(super) commands: Vec<ChatCommand>,
 }
 
 impl ChatServer {
@@ -25,6 +25,13 @@ impl ChatServer {
             enc.int64(TlvTag(0x0200_0381), chat).unwrap();
             enc.int64(TlvTag(0x0200_0383), newest.id).unwrap();
         }
+    }
+
+    fn change(&mut self, chat: u64, id: u64, with: impl FnOnce(&mut ChatMessage)) -> ChatMessage {
+        let messages = self.messages.get_mut(&chat).unwrap();
+        let message = messages.iter_mut().find(|m| m.id == id).unwrap();
+        with(message);
+        message.clone()
     }
 
     pub(in super::super) fn answer(&mut self, message: &[u8]) -> Vec<Vec<u8>> {
@@ -53,7 +60,9 @@ impl ChatServer {
                 answer.messages = messages;
                 vec![reply(&answer)]
             }
-            ChatCommand::Send { chat, text: sent } => {
+            ChatCommand::Send {
+                chat, text: sent, ..
+            } => {
                 let messages = self.messages.entry(chat).or_default();
                 let id = messages.last().map_or(0, |m| m.id) + (1 << 22);
                 let message = text(chat, id, OWN_RID, &sent);
@@ -72,6 +81,23 @@ impl ChatServer {
                     .cloned()
                     .collect();
                 answer.messages = found.split_off(found.len().saturating_sub(100));
+                vec![reply(&answer)]
+            }
+            ChatCommand::Edit {
+                chat,
+                message,
+                text,
+            } => vec![
+                events(&[self.change(chat, message, |m| (m.text, m.edited) = (text, true))]),
+                reply(&answer),
+            ],
+            ChatCommand::Delete { chat, message } => vec![
+                events(&[self.change(chat, message, |m| {
+                    (m.text, m.deleted) = (String::new(), true);
+                })]),
+                reply(&answer),
+            ],
+            ChatCommand::Mute { .. } | ChatCommand::Block { .. } | ChatCommand::Report { .. } => {
                 vec![reply(&answer)]
             }
         }
@@ -110,7 +136,14 @@ async fn read(ctx: &DaemonContext, chat: u64, older: bool) -> (Vec<ChatEntry>, b
 
 async fn send(ctx: &DaemonContext, chat: u64, text: &str) -> Option<u32> {
     let text = text.to_string();
-    match ctx.handle(IpcCommand::SendChatMessage { chat, text }).await {
+    match ctx
+        .handle(IpcCommand::SendChatMessage {
+            chat,
+            text,
+            reply_to: None,
+        })
+        .await
+    {
         IpcResponse::Success { .. } => None,
         IpcResponse::Error { code, .. } => Some(code),
         other => panic!("{other:?}"),

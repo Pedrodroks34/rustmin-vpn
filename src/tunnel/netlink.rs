@@ -106,6 +106,59 @@ impl InterfaceConfigurator {
         Ok(())
     }
 
+    /// Gives the interface the IPv6 address of `vip`, or takes it away.
+    pub fn change_ipv6(
+        ifname: &str,
+        vip: [u8; 4],
+        add: bool,
+    ) -> std::result::Result<(), NetlinkError> {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        // SAFETY: a plain call; the result is checked before it is used.
+        let fd = unsafe { libc::socket(libc::AF_INET6, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0) };
+        if fd < 0 {
+            return Err(NetlinkError::Io(std::io::Error::last_os_error()));
+        }
+        // SAFETY: the descriptor is new and has no other owner.
+        let socket = unsafe { OwnedFd::from_raw_fd(fd) };
+        let name = std::ffi::CString::new(ifname)
+            .map_err(|_| NetlinkError::InterfaceNotFound(ifname.to_string()))?;
+        // SAFETY: `name` is a C string that lives through the call.
+        let index = unsafe { libc::if_nametoindex(name.as_ptr()) };
+        if index == 0 {
+            return Err(NetlinkError::InterfaceNotFound(ifname.to_string()));
+        }
+        /// `struct in6_ifreq` of the kernel.
+        #[repr(C)]
+        struct Request {
+            address: [u8; 16],
+            prefix: u32,
+            index: libc::c_int,
+        }
+        let request = Request {
+            address: crate::ethernet::ipv6_for_vip(vip),
+            prefix: 64,
+            index: index as libc::c_int,
+        };
+        let operation = if add {
+            libc::SIOCSIFADDR
+        } else {
+            libc::SIOCDIFADDR
+        };
+        // SAFETY: the kernel only reads `request`, which has the layout that it expects.
+        if unsafe { libc::ioctl(socket.as_raw_fd(), operation as _, &request) } < 0 {
+            let error = std::io::Error::last_os_error();
+            return match error.raw_os_error() {
+                Some(libc::EEXIST) if add => Ok(()),
+                Some(libc::EADDRNOTAVAIL) if !add => Ok(()),
+                Some(libc::EPERM | libc::EACCES) => {
+                    Err(NetlinkError::PermissionDenied(error.to_string()))
+                }
+                _ => Err(NetlinkError::IoctlFailed(format!("IPv6 address: {error}"))),
+            };
+        }
+        Ok(())
+    }
+
     pub fn set_mtu(ifname: &str, mtu: u16) -> std::result::Result<(), NetlinkError> {
         let sock = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0) };
         if sock < 0 {

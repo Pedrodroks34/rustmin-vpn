@@ -165,6 +165,39 @@ fn child() {
             outbound.status.success(),
             "the ping did not cross the data plane:\n{text}"
         );
+        let ipv6 = std::net::Ipv6Addr::from(rustmin_vpn::ethernet::ipv6_for_vip(other_vip));
+        let outbound = Command::new("ping")
+            .args(["-c", "3", "-W", "5", "-i", "0.4", "-s", "3000"])
+            .arg(ipv6.to_string())
+            .output()
+            .expect("ping");
+        assert!(
+            outbound.status.success(),
+            "IPv6 did not cross the data plane:\n{}",
+            String::from_utf8_lossy(&outbound.stdout)
+        );
+        let refused = || {
+            let frames = &plane.counters().invalid_frames;
+            frames.load(std::sync::atomic::Ordering::SeqCst)
+        };
+        let before = refused();
+        let false_address = "fdfd::1a00:63";
+        let added = Command::new("ip")
+            .args(["address", "add", &format!("{false_address}/64"), "dev"])
+            .args([name.as_str(), "nodad"])
+            .status()
+            .expect("ip");
+        assert!(added.success());
+        let outbound = Command::new("ping")
+            .args(["-c", "2", "-W", "1", "-i", "0.4", "-I", false_address])
+            .arg(ipv6.to_string())
+            .output()
+            .expect("ping");
+        assert!(
+            !outbound.status.success(),
+            "an address of another device crossed the data plane"
+        );
+        assert!(refused() > before, "the frame must be refused, not lost");
         let counters = plane.counters();
         let read = counters
             .frames_read
@@ -257,6 +290,10 @@ async fn configure_tap(name: &str, vip: [u8; 4]) {
         vec!["link", "set", name, "up"],
     ] {
         let _ = Command::new("ip").args(&args).output();
+    }
+    use rustmin_vpn::tunnel::netlink::InterfaceConfigurator;
+    for add in [true, true, false, false, true] {
+        InterfaceConfigurator::change_ipv6(name, vip, add).expect("IPv6 address");
     }
     tokio::time::sleep(Duration::from_millis(200)).await;
 }

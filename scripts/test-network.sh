@@ -9,7 +9,7 @@ targets=("$@")
 if [ ${#targets[@]} -eq 0 ]; then
   targets=(
     nat_direct_udp nat_enet_tap nat_mapped_path nat_symmetric_setup nat_two_mapped nat_two_production nat_udp_punch nat_ues_announcement
-    tap_interface tap_three_peers tap_two_namespaces
+    firewall_interface tap_interface tap_three_peers tap_two_namespaces
     daemon_broker_recovery daemon_enet_failure daemon_inbound daemon_mixed_transports daemon_outbound daemon_peer_scale daemon_relay_failure daemon_transport_faults
     membership_network_isolation peer_broker_material peer_two_processes
     security_hardening
@@ -26,7 +26,8 @@ names=(); for t in "${targets[@]}"; do names+=(--test "$t"); done
 cargo test --locked --all-features --no-run "${names[@]}" || exit 1
 failed=0
 for t in "${targets[@]}"; do
-  timeout -k 10 420 unshare -Urnm --pid --fork --kill-child --mount-proc sh -c '
+  # The process numbers repeat in each run, and some tests name their files after them.
+  TMPDIR=$(mktemp -d -p "$work") timeout -k 10 420 unshare -Urnm --pid --fork --kill-child --mount-proc sh -c '
     ip link set lo up && ip link add test0 type dummy &&
     ip addr add 172.29.77.1/24 dev test0 && ip addr add 172.29.77.2/24 dev test0 && ip link set test0 up || exit 97
     mount -t tmpfs -o size=256m tmpfs target/test-output || exit 98

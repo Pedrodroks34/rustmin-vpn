@@ -94,6 +94,7 @@ impl MockDaemon {
                 id: None,
                 name: n.clone(),
                 owned: true,
+                standing: Default::default(),
             })
             .collect();
         i.peers = Vec::new();

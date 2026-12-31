@@ -157,6 +157,7 @@ fn types_compile_and_keep_shape() {
         name: "home".to_string(),
         owned: true,
         peers: Vec::new(),
+        standing: Default::default(),
     };
     assert_eq!(network.name, "home");
     let peer = Peer {

@@ -19,7 +19,7 @@ COMMON = {
     "bin/rustmin", "bin/rustmin-gui", SERVICE, f"lib/sysusers.d/{NAME}.conf",
     f"share/applications/{NAME}.desktop", f"share/icons/hicolor/scalable/apps/{NAME}.svg",
     *(f"share/icons/hicolor/{s}x{s}/apps/{NAME}.png" for s in SIZES),
-    *(f"share/doc/{NAME}/{f}.md" for f in ("README", "CHANGELOG", "CONTRIBUTING", "CODE_OF_CONDUCT", "SECURITY", "SUPPORT")),
+    *(f"share/doc/{NAME}/{f}.md" for f in ("README", "README.pt-BR", "CHANGELOG", "CONTRIBUTING", "CODE_OF_CONDUCT", "SECURITY", "SUPPORT")),
     *(f"share/doc/{NAME}/{f.relative_to(REPO)}" for f in [*REPO.glob("docs/*.md"), *REPO.glob("docs/images/*.png")]),
 }
 LICENSES = {f"share/licenses/{NAME}/{f}" for f in ("LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt")}

@@ -40,8 +40,8 @@ pub enum Scheme {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
-    #[default]
     PtBr,
+    #[default]
     En,
 }
 
@@ -64,7 +64,7 @@ pub struct Preferences {
     pub theme: String,
     #[serde(rename = "esquema")]
     pub scheme: Scheme,
-    #[serde(rename = "idioma")]
+    #[serde(rename = "idioma", default = "language_of_older_files")]
     pub language: Language,
     #[serde(rename = "lembrar_tamanho")]
     pub remember_size: bool,
@@ -93,6 +93,11 @@ pub struct Preferences {
     pub socket: Option<String>,
 }
 
+/// A settings file without a language is from the time when Portuguese was the default.
+fn language_of_older_files() -> Language {
+    Language::PtBr
+}
+
 impl Default for Preferences {
     fn default() -> Self {
         Self {
@@ -100,7 +105,7 @@ impl Default for Preferences {
             startup_mode: StartupMode::Last,
             theme: "violet".into(),
             scheme: Scheme::System,
-            language: Language::PtBr,
+            language: Language::En,
             remember_size: true,
             full_size: None,
             compact_size: None,
@@ -365,13 +370,13 @@ mod tests {
         let base = std::env::temp_dir().join(format!("rustmin-old-{}", std::process::id()));
         let old = base.join("radmin-vpn-gui").join("settings.json");
         std::fs::create_dir_all(old.parent().unwrap()).unwrap();
-        let content = r#"{"idioma":"en","intervalo_s":-1}"#;
+        let content = r#"{"idioma":"pt_br","intervalo_s":-1}"#;
         std::fs::write(&old, content).unwrap();
         let path = base.join("rustmin-gui").join("settings.json");
         let loaded = load_with_problem(&path);
         let copy = path.with_file_name("settings.json.invalid-1");
         assert_eq!(loaded.problem, Some(LoadProblem::Kept(copy.clone())));
-        assert_eq!(loaded.prefs.language, Language::En);
+        assert_eq!(loaded.prefs.language, Language::PtBr);
         assert_eq!(std::fs::read_to_string(copy).unwrap(), content);
         assert_eq!(std::fs::read_to_string(old).unwrap(), content);
         let folder = std::fs::metadata(path.parent().unwrap()).unwrap();
@@ -383,11 +388,16 @@ mod tests {
 
     #[test]
     fn settings_from_before_the_new_choices_keep_their_values() {
-        let old = r#"{"modo":"compacto","tema":"glass","idioma":"en","fechar_para_bandeja":true}"#;
+        let old =
+            r#"{"modo":"compacto","tema":"glass","idioma":"pt_br","fechar_para_bandeja":true}"#;
         let prefs: Preferences = serde_json::from_str(old).unwrap();
         assert_eq!(prefs.mode, WindowMode::Compact);
         assert!(prefs.close_to_tray && prefs.theme == "glass");
         assert!(!prefs.reduce_transparency && !prefs.reduce_motion);
+        assert_eq!(prefs.language, Language::PtBr);
+        let without: Preferences = serde_json::from_str(r#"{"modo":"compacto"}"#).unwrap();
+        assert_eq!(without.language, Language::PtBr);
+        assert_eq!(Preferences::default().language, Language::En);
     }
 
     #[test]

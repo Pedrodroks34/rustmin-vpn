@@ -6,6 +6,7 @@ pub mod daemon;
 pub mod datapath;
 pub mod discovery;
 pub mod ethernet;
+pub mod firewall;
 pub mod nat;
 pub mod orchestration;
 pub mod peer;

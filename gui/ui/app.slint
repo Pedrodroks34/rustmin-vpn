@@ -80,10 +80,11 @@ export component MainWindow inherits Window {
         // It has nothing to show for the keyboard, so the Tab key passes it.
         focus-on-tab-navigation: false;
         // The dialog has the keyboard. This is for the case that nothing in it could take it.
+        // In the chat it ends an answer or a change.
         KeyBinding {
             keys: @keys(Escape);
-            enabled: Ui.dialog.kind != 0;
-            activated => { dialog.close(); }
+            enabled: Ui.dialog.kind != 0 || (Ui.mode == 0 && Ui.page == 3 && Ui.chat.compose != 0);
+            activated => { if Ui.dialog.kind != 0 { dialog.close(); } else { Ui.chat-cancel(); } }
         }
         KeyBinding {
             keys: @keys(Control + Shift + M);

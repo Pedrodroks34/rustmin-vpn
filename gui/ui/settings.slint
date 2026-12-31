@@ -1,7 +1,7 @@
 import { Theme, Reached, Icons, Brand } from "theme.slint";
 import { Ui } from "state.slint";
 import { ThemePreview } from "types.slint";
-import { Toggle, Segmented, TextField, ActionButton, LogoMark, Panel, Divider, FollowingScroll } from "widgets.slint";
+import { Toggle, Segmented, TextField, ActionButton, LogoMark, Panel, Divider, FollowingScroll, Banner, CommandLine } from "widgets.slint";
 
 component SettingsSection inherits VerticalLayout {
     in property <string> heading;
@@ -208,6 +208,83 @@ component ThemeChoice inherits Rectangle {
     }
 }
 
+/// What the members of the networks may reach on this computer.
+component FirewallSection inherits SettingsSection {
+    heading: @tr("Network firewall");
+    if Ui.firewall.mode == -1: Banner {
+        tone: 1;
+        content: @tr("Choose what the VPN lets in");
+        detail: @tr("Until you choose, members can try to reach every program on this computer, as before.");
+    }
+    HorizontalLayout {
+        alignment: start;
+        Segmented {
+            label: @tr("Network firewall");
+            manual: true;
+            options: [@tr("Protected (recommended)"), @tr("Gaming / custom rules"), @tr("Unrestricted")];
+            selected: Ui.firewall.mode;
+            is-enabled: !Ui.firewall.pending;
+            index-picked(i) => { Ui.firewall-mode-chosen(i); }
+        }
+    }
+    Text {
+        text: Ui.firewall.mode == 0 ? @tr("Members can't open connections to this computer. What you start yourself works: games you join, shared folders of others, ping.")
+            : Ui.firewall.mode == 1 ? @tr("Members can only reach the ports below. Open the ports of the game or program that you host.")
+            : Ui.firewall.mode == 2 ? @tr("Members can try to reach every program on this computer. Use this only with people you trust.") : @tr("It applies to IPv4 and IPv6, and only to the VPN.");
+        color: Ui.firewall.mode == 2 ? Theme.c.warn : Theme.c.muted;
+        font-size: Theme.t-small;
+        wrap: word-wrap;
+    }
+    if Ui.firewall.mode == 1: HorizontalLayout {
+        spacing: 8px;
+        ports := TextField {
+            horizontal-stretch: 1;
+            label: @tr("Open ports");
+            hint: "25565/tcp, 27015-27030/udp";
+            content: Ui.firewall.ports;
+            mono: true;
+            is-enabled: !Ui.firewall.pending;
+            submitted => { Ui.firewall-ports-chosen(self.content); }
+            // Typing breaks the binding, so a change from outside is copied.
+            property <string> stored: Ui.firewall.ports;
+            changed stored => { self.content = Ui.firewall.ports; }
+        }
+        VerticalLayout {
+            alignment: end;
+            ActionButton {
+                content: @tr("Apply");
+                is-enabled: ports.content != Ui.firewall.ports;
+                pending: Ui.firewall.pending;
+                clicked => { Ui.firewall-ports-chosen(ports.content); }
+            }
+        }
+    }
+    if Ui.firewall.error != "": Text {
+        text: Ui.firewall.error;
+        color: Theme.c.bad;
+        font-size: Theme.t-small;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: self.text;
+        accessible-live-region: assertive;
+    }
+    if Ui.firewall.mode > 0 && Ui.firewall.system != "": VerticalLayout {
+        spacing: 6px;
+        if Ui.firewall.missing-rule: Banner {
+            tone: 1;
+            content: @tr("{} has no rule for the VPN", Ui.firewall.system);
+            detail: @tr("It is active on this computer, so members can't reach what you opened here, unless another rule of it allows that. This program never changes it. Run this command once:");
+        }
+        if !Ui.firewall.missing-rule: Text {
+            text: @tr("{} is active on this computer and decides too. This program never changes it. If members still can't connect, this command leaves the VPN to the choice above:", Ui.firewall.system);
+            color: Theme.c.muted;
+            font-size: Theme.t-small;
+            wrap: word-wrap;
+        }
+        CommandLine { command: Ui.firewall.command; }
+    }
+}
+
 export component SettingsPage inherits Rectangle {
     FollowingScroll {
         HorizontalLayout {
@@ -232,6 +309,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
                 }
+                if Ui.firewall.shown: FirewallSection { }
                 SettingsSection {
                     heading: @tr("Appearance");
                     ThemeChoice { }

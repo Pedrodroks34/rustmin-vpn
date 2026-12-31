@@ -219,7 +219,10 @@ pub(crate) async fn run_session(
     let (session, response) = block_in_place(|| -> Result<_> {
         let mut session = ControlSession::open_attach(&id)?;
         session.send_login_attach(&id.name, 0)?;
-        let response = session.join_network(network, password)?;
+        let response = session.join_network(
+            network,
+            crate::client::control_flow::JoinAccess::Password(password),
+        )?;
         Ok((session, response))
     })?;
     println!("JOIN_OK rid={}", id.rid);
@@ -424,7 +427,7 @@ mod tests {
         Punch, PunchRole, UdpAttempt, PUNCH_CHOSEN, PUNCH_PROBE, PUNCH_SIZE,
     };
     use crate::peer::secret::PeerSecret;
-    use crate::protocol::control::{MemberRemoved, MemberUpsert, NetworksChanges};
+    use crate::protocol::control::{MemberRemoved, MemberUpsert, NetworkRole, NetworksChanges};
     use anyhow::Context;
 
     #[tokio::test(flavor = "multi_thread")]
@@ -477,7 +480,8 @@ mod tests {
             event(NetworkChange::MemberUpsert(MemberUpsert {
                 nid: [1; 16],
                 rid: peer.rid,
-                role: None,
+                role: Some(NetworkRole::Member),
+                flags: Default::default(),
                 peer: Some(peer.clone()),
             })),
             "fixture",
@@ -718,7 +722,8 @@ mod tests {
             event(NetworkChange::MemberUpsert(MemberUpsert {
                 nid,
                 rid: 5002,
-                role: None,
+                role: Some(NetworkRole::Member),
+                flags: Default::default(),
                 peer: Some(PeerInfo {
                     rid: 5002,
                     vip: Some([26, 0, 0, 2]),

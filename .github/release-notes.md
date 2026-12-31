@@ -2,12 +2,15 @@ Rustmin VPN is an unofficial, native Linux client that is compatible with Radmin
 
 ## New in @VERSION@
 
-- **Chat.** Every network has a chat, and you can write to one member in private: open the page **Chat**, use **Send a message** in the menu of a member, or `rustmin chat`. The official service keeps the messages and can read them.
-- **arm64.** There are packages for Debian, Ubuntu and Fedora, and a portable archive. They were tested in an emulator and on the computers of GitHub, not on a computer of a user.
-- Newer versions of two libraries of the window, `zbus` and `zvariant`, correct security problems of medium severity.
-- Ctrl+2 now opens the chat. Activity is Ctrl+3 and Settings is Ctrl+4.
+- **Firewall for the VPN**, for IPv4 and IPv6, with three modes: Protected, Gaming / custom rules, and Unrestricted. It does not change UFW, firewalld or your own rules. It warns you when UFW is active and has no rule for the VPN.
+- **Public networks and requests.** You can search the public networks, and ask to join a private one without its password.
+- **Administration.** Accept, remove, mute and promote members, and change the settings and the password of a network.
+- **IPv6** between the members.
+- **Chat.** Reply, change, delete, block a member and report a message.
+- The window starts in English, and there is a README in Portuguese.
+- **Security.** Corrections in the check of who is a member of a network. Update from an older version.
 
-An installed version keeps its device, networks and settings in the update.
+An installed version keeps its device, networks and settings in the update. **After an update, open Settings and choose a mode of the firewall.** Until then the members of your networks can reach your computer as before. A new installation starts with Protected. If the window was open during the update, close it and open it again.
 
 ## Read this first
 
@@ -55,7 +58,7 @@ sudo systemctl start rustmin-vpn.service
 
 Open **Rustmin VPN** from the menu. No package starts the service at boot. If you want that, use `sudo systemctl enable rustmin-vpn.service`.
 
-The window starts in Portuguese. To change it, open **Ajustes** and then **Idioma da interface**.
+The window starts in English. To change it, open **Settings** and then **Interface language**.
 
 ## Remove
 
@@ -72,16 +75,17 @@ Your device identity and your settings stay. [Installation](https://github.com/P
 
 - Login, join and leave, and more than one network at the same time.
 - Direct connections over TCP and over UDP with ENET, and connections through the official relay.
-- The chat of a network and private chats, between two devices with this client.
+- IPv4 and IPv6, the firewall of the VPN, the administration of networks, and the chat.
 - Tray icon, themes, Portuguese and English.
 
-[Validation](https://github.com/Pedrodroks34/rustmin-vpn/blob/@TAG@/docs/VALIDATION.md) says what was tested with the official service and the official Windows client, with which package, and what was not. The tests with the official Windows client were made with 0.1.0-35. @VERSION@ was **not** tested with it: it has newer libraries, the chat and other changes. Login, the member list, the change of the name and the chat were tested with the official service.
+[Validation](https://github.com/Pedrodroks34/rustmin-vpn/blob/@TAG@/docs/VALIDATION.md) says what was tested with the official service and the official Windows client, with which package, and what was not. Most of the new functions were tested with the official Windows client, with development builds of the source of @VERSION@. The long transfers and the recovery after failures were tested with 0.1.0-35 only.
 
 ## Known limitations
 
 - Tested with one version of the official Windows client, 2.1.4952.2.
-- Only IPv4 works inside the VPN. There is no kill switch, no public network search and no member administration.
-- In the chat you cannot change, delete or quote a message, or ignore a member.
+- There is no kill switch, no remote control with Radmin Viewer and Server, no proxy and no automatic update.
+- UFW and firewalld also filter the VPN. If one is active, the settings show the command that lets the VPN through.
+- The report of a chat message was tested with a simulated service only.
 - A connection that ends without a message, for example when a cable is pulled out, is noticed after about 65 seconds.
 - In the automatic mode, a connection over the relay needs at least 30 seconds to change to a direct one. After a young direct connection broke, the next direct attempt waits 10 minutes.
 - A connection that the Windows client started keeps its transport.

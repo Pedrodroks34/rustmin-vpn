@@ -7,7 +7,9 @@ use i_slint_backend_testing::{
 };
 use rustmin_gui::backend::types::{Address, ControlSessionPhase, DaemonAvailability, Peer};
 use rustmin_gui::backend::wire::{
-    Channel, ChatEntry, ChatEntryKind, ChatSummary, ControlPhase, Presence,
+    Channel, ChatEntry, ChatEntryKind, ChatSummary, ControlPhase, FirewallMode, FirewallRules,
+    FirewallState, MemberRole, MemberState, PortProtocol, PortRule, Presence, PublicNetwork,
+    ReportReason, SystemFirewall,
 };
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use std::cell::Cell;
@@ -17,6 +19,7 @@ struct Bench {
     channel: WorkerChannel,
     jobs: Rc<RefCell<Vec<Job>>>,
     notices: Rc<RefCell<Vec<String>>>,
+    opened: Rc<RefCell<Vec<String>>>,
     quits: Rc<Cell<u32>>,
     // Its tasks never run, because nobody drives it.
     _runtime: tokio::runtime::Runtime,
@@ -39,6 +42,8 @@ impl Bench {
         let notices = Rc::new(RefCell::new(Vec::new()));
         let quits = Rc::new(Cell::new(0));
         let (sent, told, ended) = (jobs.clone(), notices.clone(), quits.clone());
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let asked = opened.clone();
         register_callbacks(&window);
         let prefs = Preferences {
             language: Language::En,
@@ -50,6 +55,10 @@ impl Bench {
             outside: Outside {
                 run: Box::new(move |_, job| sent.borrow_mut().push(job)),
                 notify: Box::new(move |text| told.borrow_mut().push(text.to_string())),
+                open: Box::new(move |address| {
+                    asked.borrow_mut().push(address.to_string());
+                    true
+                }),
                 quit: Box::new(move || ended.set(ended.get() + 1)),
             },
             tray: None,
@@ -76,6 +85,7 @@ impl Bench {
             channel,
             jobs,
             notices,
+            opened,
             quits,
             _runtime: runtime,
         };
@@ -126,7 +136,7 @@ impl Bench {
                 turned_off: true,
                 stopped: !cycle.end(),
             },
-            Job::Chat(_) => panic!("a request of the chat"),
+            Job::Chat(_) | Job::Search(_) => panic!("not a command"),
         };
         self.channel
             .tx
@@ -192,7 +202,7 @@ impl Bench {
         jobs.iter()
             .filter_map(|job| match job {
                 Job::Command(_, command) => Some(command.clone()),
-                Job::PowerCycle(_) | Job::Chat(_) => None,
+                Job::PowerCycle(_) | Job::Chat(_) | Job::Search(_) => None,
             })
             .collect()
     }
@@ -250,6 +260,7 @@ fn online(names: &[&str], peers: Vec<Peer>) -> DaemonSnapshot {
             name: name.to_string(),
             owned: false,
             peers: members.clone(),
+            standing: Default::default(),
         })
         .collect();
     snap.peers = peers;
@@ -427,7 +438,7 @@ fn the_name_of_this_device_is_changed_from_the_settings() {
     assert_eq!(bench.commands(), [asked("new")]);
     bench.answer(Err(refused(
         409,
-        "the server refused the new name: Forbidden",
+        "the server refused the new name: error Forbidden",
     )));
     assert!(!bench.dialog().undecided && !bench.dialog().error.is_empty());
     // The members see the new name already, so this is not "couldn't change".
@@ -619,7 +630,9 @@ fn a_second_request_for_a_network_waits_for_the_first() {
     bench.see(&online(&["home"], Vec::new()));
     let join = |name: &str| {
         bench.ui().invoke_open_join();
-        bench.ui().invoke_confirm_join(name.into(), "secret".into());
+        bench
+            .ui()
+            .invoke_confirm_join(name.into(), "secret".into(), false);
     };
     join("work");
     bench.ui().invoke_close_dialog();
@@ -1311,6 +1324,7 @@ fn message(id: u64, author: u64, text: &str) -> ChatEntry {
         reply_to: None,
         edited: false,
         deleted: false,
+        blocked: false,
     }
 }
 
@@ -1389,14 +1403,23 @@ fn a_chat_is_read_when_somebody_looks_and_only_after_a_change() {
     let mut notice = message(3, 3, "");
     notice.kind = ChatEntryKind::Joined;
     let mut other = message(4, 3, "x");
-    other.kind = ChatEntryKind::Other;
+    other.kind = serde_json::from_str("\"of a later version\"").unwrap();
+    assert_eq!(other.kind, ChatEntryKind::Other);
     let mut answer = message(5, 1, "two\nlines\u{202e}");
     answer.reply_to = Some(1);
-    let entries = vec![message(1, 2, "hello"), old, notice, other, answer];
+    let mut silenced = message(6, 1, "");
+    silenced.kind = ChatEntryKind::Muted;
+    let entries = vec![message(1, 2, "hello"), old, notice, other, answer, silenced];
     bench.answer_chat(request, page_of(8, 1, entries));
     assert_eq!(
         bench.chat_texts(),
-        ["hello", "Message deleted", "peer-003 joined", "two\nlines"]
+        [
+            "hello",
+            "Message deleted",
+            "peer-003 joined",
+            "two\nlines",
+            "You can no longer write in this chat"
+        ]
     );
     let lines: Vec<_> = bench.ui().get_chat_lines().iter().collect();
     assert_eq!(lines[0].author, "peer-002");
@@ -1414,7 +1437,7 @@ fn a_chat_is_read_when_somebody_looks_and_only_after_a_change() {
     bench.answer_chat(request, Err(refused(504, "timeout")));
     bench.see(&snap);
     assert!(bench.asked_chat().is_none());
-    assert_eq!(bench.chat_texts().len(), 4, "the messages stay");
+    assert_eq!(bench.chat_texts().len(), 5, "the messages stay");
     bench.click(&bench.button("Try again"));
     assert!(bench.asked_chat().is_some());
     assert_eq!(bench.notices.borrow().len(), 1, "it is on the screen");
@@ -1439,7 +1462,7 @@ fn a_message_that_was_not_sent_goes_back_to_its_field() {
         bench.key(letter);
     }
     let request = bench.asked_chat().unwrap();
-    assert!(matches!(&request, chat::Request::Send { chat: 8, text } if text == "hi"));
+    assert!(matches!(&request, chat::Request::Send { chat: 8, text, .. } if text == "hi"));
     assert_eq!(bench.ui().get_chat_draft(), "");
     for letter in ["o", "k", "\n"] {
         bench.key(letter);
@@ -1459,13 +1482,27 @@ fn a_message_that_was_not_sent_goes_back_to_its_field() {
     assert!(bench.asked_chat().is_none() && !bench.ui().get_chat().error.is_empty());
     bench.ui().invoke_open_chat("8".into());
     assert_eq!(bench.ui().get_chat_draft(), "hi ok");
+    let request = bench.asked_chat().unwrap();
+
+    // So does a change that was refused when another chat was open.
+    bench.answer_chat(request, page_of(8, 0, vec![message(2, 1, "mine")]));
+    bench.ui().invoke_chat_edit("2".into());
+    bench.ui().invoke_chat_send("changed".into());
+    let request = bench.asked_chat().unwrap();
+    assert!(matches!(&request, chat::Request::Edit { .. }));
+    bench.ui().invoke_open_chat("9".into());
+    let page = bench.asked_chat().unwrap();
+    bench.answer_chat(request, Err(refused(403, "no")));
+    bench.answer_chat(page, page_of(9, 0, Vec::new()));
+    bench.ui().invoke_open_chat("8".into());
+    assert_eq!(bench.ui().get_chat_draft(), "changed hi ok");
     bench.asked_chat().unwrap();
 
     // Without a session the text stays and nothing is sent. The keys of the window still work.
     bench.see(&turned_off());
     bench.ui().invoke_chat_send("hi".into());
     assert!(bench.asked_chat().is_none());
-    assert_eq!(bench.ui().get_chat_draft(), "hi ok");
+    assert_eq!(bench.ui().get_chat_draft(), "changed hi ok");
     bench.with_control("1");
     assert_eq!(bench.ui().get_page(), page::NETWORKS);
 }
@@ -1547,4 +1584,534 @@ fn the_messages_stay_at_the_end_and_a_reader_stays_where_he_is() {
         "{} {before}",
         place(400)
     );
+}
+
+const NID: &str = "000000000000000000000000000000a1";
+
+/// This device administers `home`, where member 2 is. `others` are in the wire form.
+fn administered(others: Vec<MemberState>) -> DaemonSnapshot {
+    let mut snap = online(&["home"], vec![member(2, Channel::Absent)]);
+    snap.networks[0].nid = Some(NID.into());
+    snap.networks[0].standing.role = MemberRole::Admin;
+    snap.networks[0].standing.ask_to_join = true;
+    snap.networks[0].standing.members = others;
+    snap
+}
+
+fn standing(rid: u64, role: MemberRole) -> MemberState {
+    MemberState {
+        rid,
+        name: Some(format!("peer-{rid:03}")),
+        role,
+        muted: false,
+        off: false,
+    }
+}
+
+#[test]
+fn an_administrator_sees_requests_to_join_and_answers_them() {
+    let bench = Bench::with(Preferences {
+        notifications: true,
+        ..Preferences::default()
+    });
+    let asking = vec![
+        standing(7, MemberRole::Pending),
+        standing(8, MemberRole::Pending),
+    ];
+    let snap = administered(asking.clone());
+    bench.see(&snap);
+    bench.see(&snap);
+    assert_eq!(
+        *bench.notices.borrow(),
+        ["2 people want to join home"],
+        "told once"
+    );
+    assert_eq!(
+        bench
+            .all(AccessibleRole::ListItem, "peer-007, wants to join")
+            .len(),
+        1
+    );
+    let accept = &bench.all(AccessibleRole::Button, "Accept")[0];
+    bench.click(accept);
+    bench.click(accept);
+    assert_eq!(
+        bench.commands(),
+        [IpcCommand::ManageNetworkApprove {
+            nid: 0xa1,
+            target_rid: 7
+        }],
+        "a second click does not ask again"
+    );
+    bench.answer(Ok(()));
+    assert_eq!(bench.ui().get_toast(), "peer-007 is a member now");
+    bench.click(&bench.all(AccessibleRole::Button, "Refuse")[1]);
+    assert_eq!(
+        bench.commands(),
+        [IpcCommand::ManageNetworkKick {
+            nid: 0xa1,
+            target_rid: 8
+        }]
+    );
+    bench.answer(Err(refused(
+        409,
+        "The network was not changed: the server refused: only an administrator of the network can do this",
+    )));
+    assert_eq!(
+        bench.ui().get_toast(),
+        "Couldn't refuse the request of peer-008. Only an administrator of the network can do this."
+    );
+
+    // Two people with the same name: both answers are sent.
+    let mut twins = asking.clone();
+    twins[1].name = twins[0].name.clone();
+    bench.see(&administered(twins));
+    for accept in &bench.all(AccessibleRole::Button, "Accept") {
+        bench.click(accept);
+    }
+    let approve = |target_rid| IpcCommand::ManageNetworkApprove {
+        nid: 0xa1,
+        target_rid,
+    };
+    assert_eq!(bench.commands(), [approve(7), approve(8)]);
+
+    // Other members do not get the buttons, even if the service told about the requests.
+    let mut other = administered(asking);
+    other.networks[0].standing.role = MemberRole::Member;
+    bench.see(&other);
+    assert!(bench.all(AccessibleRole::Button, "Accept").is_empty());
+}
+
+#[test]
+fn a_member_is_removed_only_after_a_question() {
+    let bench = Bench::new();
+    bench.see(&administered(vec![standing(2, MemberRole::Admin)]));
+    bench.ui().invoke_manage_member(NID.into(), "2".into(), 2);
+    bench.settle();
+    assert_eq!(bench.dialog().kind, dialog_kind::QUESTION);
+    // Enter answers the question with the safe button.
+    bench.key("\n");
+    assert_eq!(bench.dialog().kind, dialog_kind::NONE);
+    assert!(bench.commands().is_empty());
+
+    bench.ui().invoke_manage_member(NID.into(), "2".into(), 2);
+    bench.settle();
+    bench.click(&bench.button("Remove member"));
+    bench.ui().invoke_confirm_question("".into());
+    let remove = IpcCommand::ManageNetworkKick {
+        nid: 0xa1,
+        target_rid: 2,
+    };
+    assert_eq!(bench.commands(), [remove]);
+    bench.answer(Err(without_answer()));
+    assert!(bench.dialog().undecided && !bench.dialog().pending);
+    bench.click(&bench.button("Remove member"));
+    // The service gave up on the server. The same is true: nobody knows.
+    bench.answer(Err(refused(
+        503,
+        "The member could not be removed: timeout while waiting for the confirmation",
+    )));
+    assert!(bench.dialog().undecided && !bench.dialog().pending);
+    bench.click(&bench.button("Remove member"));
+    bench.answer(Ok(()));
+    assert_eq!(bench.dialog().kind, dialog_kind::NONE);
+
+    for (command, expected) in [
+        (
+            4,
+            IpcCommand::ManageNetworkDemote {
+                nid: 0xa1,
+                target_rid: 2,
+            },
+        ),
+        (
+            5,
+            IpcCommand::ManageNetworkMute {
+                nid: 0xa1,
+                target_rid: 2,
+                mute: true,
+            },
+        ),
+        (
+            7,
+            IpcCommand::BlockUser {
+                rid: 2,
+                block: true,
+            },
+        ),
+    ] {
+        bench
+            .ui()
+            .invoke_manage_member(NID.into(), "2".into(), command);
+        assert_eq!(bench.commands(), [expected]);
+        bench.answer(Ok(()));
+    }
+    bench.ui().invoke_manage_member(NID.into(), "2".into(), 99);
+    bench
+        .ui()
+        .invoke_manage_member("no nid".into(), "2".into(), 3);
+    assert!(bench.commands().is_empty());
+}
+
+#[test]
+fn the_settings_of_a_network_keep_the_password_that_is_not_changed() {
+    let bench = Bench::new();
+    bench.see(&administered(Vec::new()));
+    let open = || {
+        bench.ui().invoke_open_network_settings(NID.into());
+        bench.settle();
+    };
+    open();
+    let toggles = |label: &str| bench.all(AccessibleRole::Switch, label).remove(0);
+    let ask = "People can ask to join without the password";
+    assert_eq!(toggles(ask).accessible_checked(), Some(true));
+    bench.click(&toggles("Closed to new members"));
+    bench.click(&bench.button("Save"));
+    let update = |password: Option<&str>| IpcCommand::UpdateNetwork {
+        nid: 0xa1,
+        ask_to_join: true,
+        closed: true,
+        password: password.map(str::to_string),
+    };
+    assert_eq!(bench.commands(), [update(None)]);
+    bench.answer(Ok(()));
+    assert_eq!(bench.dialog().kind, dialog_kind::NONE);
+    // The service did not say yet that the network is closed.
+    open();
+    assert_eq!(
+        toggles("Closed to new members").accessible_checked(),
+        Some(false)
+    );
+    bench
+        .ui()
+        .invoke_confirm_network_settings(true, true, "short".into());
+    assert!(!bench.dialog().error.is_empty() && bench.commands().is_empty());
+    bench
+        .ui()
+        .invoke_confirm_network_settings(true, true, "fixture-1".into());
+    assert_eq!(bench.commands(), [update(Some("fixture-1"))]);
+    bench.answer(Ok(()));
+    bench.ui().invoke_switch_network(NID.into(), false);
+    assert_eq!(
+        bench.commands(),
+        [IpcCommand::SwitchNetwork {
+            nid: 0xa1,
+            enable: false
+        }]
+    );
+}
+
+#[test]
+fn a_network_is_joined_without_a_password_by_asking() {
+    let bench = Bench::new();
+    bench.see(&online(&[], Vec::new()));
+    bench.with_control("j");
+    let ask = "I don't have the password: ask the administrators";
+    bench.click(&bench.all(AccessibleRole::Switch, ask)[0]);
+    bench.click(&bench.all(AccessibleRole::TextInput, "Network name")[0]);
+    for letter in ["l", "a", "n", "\n"] {
+        bench.key(letter);
+    }
+    assert_eq!(
+        bench.commands(),
+        [IpcCommand::JoinWithoutPassword {
+            network_name: "lan".into(),
+            public: false
+        }]
+    );
+    let text = "The network could not be joined: control session failed: the server refused: this network does not exist, or it cannot be joined without the password";
+    bench.answer(Err(refused(409, text)));
+    assert_eq!(
+        bench.dialog().error,
+        "This network does not exist, or it only accepts the password."
+    );
+}
+
+#[test]
+fn a_public_network_is_found_and_joined() {
+    let bench = Bench::new();
+    bench.see(&online(&["home"], Vec::new()));
+    let search = || {
+        let mut jobs = bench.jobs.borrow_mut();
+        assert_eq!(jobs.len(), 1);
+        match jobs.pop() {
+            Some(Job::Search(text)) => text,
+            _ => panic!("another command"),
+        }
+    };
+    let found = |text: &str, names: &[&str]| {
+        let networks = names.iter().map(|name| PublicNetwork {
+            name: name.to_string(),
+            member_count: 3,
+        });
+        let message = WorkerMessage::Found {
+            text: text.into(),
+            answer: Ok(networks.collect()),
+            endpoint: 0,
+        };
+        bench.channel.tx.send(message).unwrap();
+        drain();
+        bench.settle();
+    };
+    bench.with_control("j");
+    bench.click(&bench.button("Search public networks"));
+    assert_eq!(search(), "");
+    assert_eq!(bench.dialog().kind, dialog_kind::SEARCH);
+    bench.key("g");
+    bench.key("\n");
+    assert_eq!(search(), "g");
+    found("", &["late"]);
+    assert_eq!(bench.ui().get_found_networks().row_count(), 0);
+    found("g", &["home", "games\u{202e}"]);
+    let rows: Vec<_> = bench.ui().get_found_networks().iter().collect();
+    assert!(rows[0].listed && !rows[1].listed);
+    assert_eq!((&*rows[1].name, &*rows[1].members), ("games", "3 members"));
+
+    // The arrows choose a network and Enter joins it. One of the list cannot be joined again.
+    bench.key(Key::Tab);
+    bench.key("\n");
+    assert!(bench.commands().is_empty());
+    bench.key(Key::DownArrow);
+    bench.key("\n");
+    assert_eq!(
+        bench.commands(),
+        [IpcCommand::JoinWithoutPassword {
+            network_name: "games\u{202e}".into(),
+            public: true
+        }]
+    );
+    bench.answer(Ok(()));
+    assert_eq!(bench.dialog().kind, dialog_kind::NONE);
+}
+
+#[test]
+fn a_message_is_answered_changed_deleted_and_reported() {
+    let bench = Bench::new();
+    let mut snap = administered(Vec::new());
+    snap.chats = vec![chat(8, "home", None, false, 1)];
+    snap.chats[0].nid = Some(NID.into());
+    bench.see(&snap);
+    bench.with_control("2");
+    let entries = || vec![message(1, 2, "hello"), message(2, 1, "mine")];
+    let request = bench.asked_chat().unwrap();
+    bench.answer_chat(request, page_of(8, 1, entries()));
+
+    bench.key("x");
+    bench.ui().invoke_chat_reply("1".into());
+    bench.settle();
+    assert_eq!(bench.ui().get_chat().compose_text, "peer-002: hello");
+    bench.key("\n");
+    let request = bench.asked_chat().unwrap();
+    assert!(matches!(
+        &request,
+        chat::Request::Send { chat: 8, text, reply_to: Some(1) } if text == "x"
+    ));
+    bench.answer_chat(request, page_of(8, 1, entries()));
+    assert_eq!(bench.ui().get_chat().compose, 0);
+
+    // A change takes the field, and Escape gives it back with the text from before.
+    bench.key("y");
+    bench.ui().invoke_chat_edit("1".into());
+    bench.settle();
+    assert_eq!(bench.ui().get_chat().compose, 0, "of another person");
+    bench.ui().invoke_chat_edit("2".into());
+    bench.settle();
+    assert_eq!(bench.ui().get_chat_draft(), "mine");
+    bench.key(Key::Escape);
+    assert_eq!(bench.ui().get_chat_draft(), "y");
+    bench.ui().invoke_chat_edit("2".into());
+    bench.ui().invoke_chat_send("other".into());
+    let request = bench.asked_chat().unwrap();
+    assert!(matches!(
+        &request,
+        chat::Request::Edit { chat: 8, message: 2, text } if text == "other"
+    ));
+    bench.answer_chat(request, page_of(8, 1, entries()));
+
+    bench.ui().invoke_chat_delete("2".into());
+    bench.settle();
+    assert!(bench.asked_chat().is_none(), "a question first");
+    bench.click(&bench.button("Delete message"));
+    let request = bench.asked_chat().unwrap();
+    assert!(matches!(
+        request,
+        chat::Request::Delete {
+            chat: 8,
+            message: 2
+        }
+    ));
+    bench.answer_chat(request, page_of(8, 1, entries()));
+
+    bench.ui().invoke_chat_report("1".into(), 2);
+    bench.settle();
+    assert!(bench.dialog().body.contains("Child abuse"));
+    assert!(bench.dialog().body.contains("Famatech"));
+    assert!(bench.commands().is_empty());
+    bench.click(&bench.button("Send report"));
+    assert_eq!(
+        bench.commands(),
+        [IpcCommand::ReportChatMessage {
+            chat: 8,
+            message: 1,
+            reason: ReportReason::ChildAbuse,
+            text: String::new()
+        }]
+    );
+    bench.answer(Ok(()));
+
+    // The message of a blocked person can still be deleted by an administrator and reported.
+    let mut hidden = entries();
+    hidden[0].blocked = true;
+    snap.chats[0].revision += 1;
+    bench.see(&snap);
+    let request = bench.asked_chat().unwrap();
+    bench.answer_chat(request, page_of(8, 2, hidden));
+    let line = bench.ui().get_chat_lines().row_data(0).unwrap();
+    assert!(line.muted && !line.deleted && !line.content.contains("hello"));
+    let label = format!("{}, {}: {}", line.speaker, line.full_date, line.content);
+    bench.all(AccessibleRole::ListItem, &label)[0].invoke_accessible_default_action();
+    bench.settle();
+    let shown = |label: &str| {
+        let mut elements = ElementQuery::from_root(&bench.window)
+            .find_all()
+            .into_iter();
+        elements.any(|element| element.accessible_label().as_deref() == Some(label))
+    };
+    assert!(shown("Delete message…") && shown("Report message"));
+    assert!(!shown("Reply") && !shown("Copy message"));
+
+    // A muted member reads, and does not write. A member does not delete for others.
+    assert!(bench.ui().get_chat().administrator);
+    snap.networks[0].standing.muted = true;
+    snap.networks[0].standing.role = MemberRole::Member;
+    bench.see(&snap);
+    assert!(!bench.ui().get_chat().administrator);
+    assert!(bench.ui().get_chat().muted);
+    assert_eq!(
+        bench.button("Send").accessible_enabled(),
+        Some(false),
+        "with a text in the field"
+    );
+}
+
+fn with_firewall(mode: FirewallMode, decided: bool) -> DaemonSnapshot {
+    let mut snap = online(&["home"], Vec::new());
+    snap.firewall = Some(FirewallState {
+        rules: FirewallRules {
+            mode,
+            ports: Vec::new(),
+        },
+        decided,
+        system: Some(SystemFirewall::Ufw),
+        system_allows: None,
+    });
+    snap
+}
+
+#[test]
+fn a_missing_rule_of_ufw_is_told_with_its_command() {
+    let bench = Bench::new();
+    let with = |mode, decided, allows| {
+        let mut snap = with_firewall(mode, decided);
+        snap.firewall.as_mut().unwrap().system_allows = allows;
+        bench.see(&snap);
+    };
+    let told = || !bench.all(AccessibleRole::Button, "Show command").is_empty();
+    with(FirewallMode::Custom, true, Some(false));
+    bench.click(&bench.button("Show command"));
+    assert_eq!(bench.ui().get_page(), page::SETTINGS);
+    assert!(bench.ui().get_firewall().missing_rule);
+    let warning = "UFW has no rule for the VPN";
+    assert!(!bench.all(AccessibleRole::Text, warning).is_empty());
+    let command = bench.ui().get_firewall().command;
+    assert_eq!(command, "sudo ufw allow in on rustmin0");
+
+    // The warning ends by itself after the command, and nothing asks for it again.
+    with(FirewallMode::Custom, true, Some(true));
+    assert!(bench.all(AccessibleRole::Text, warning).is_empty());
+    assert!(bench.ui().get_firewall().command.is_empty());
+    bench.with_control("1");
+    assert!(!told());
+
+    with(FirewallMode::Unrestricted, true, Some(false));
+    assert!(told());
+    // Nothing is open, not known, or not chosen: then UFW must not be opened.
+    with(FirewallMode::Protected, true, Some(false));
+    assert!(!told());
+    with(FirewallMode::Custom, true, None);
+    assert!(!told() && !bench.ui().get_firewall().missing_rule);
+    with(FirewallMode::Unrestricted, false, Some(false));
+    assert!(!told() && !bench.ui().get_firewall().missing_rule);
+}
+
+#[test]
+fn the_firewall_opens_only_after_a_clear_yes() {
+    let bench = Bench::new();
+    bench.see(&with_firewall(FirewallMode::Unrestricted, false));
+    // An installation from before the firewall is told once, on the first page.
+    bench.click(&bench.button("Choose"));
+    assert_eq!(bench.ui().get_page(), page::SETTINGS);
+    assert_eq!(bench.ui().get_firewall().mode, -1);
+    let modes = |label: &str| bench.all(AccessibleRole::RadioButton, label).remove(0);
+    let set = |mode, ports: Vec<PortRule>| IpcCommand::SetFirewall {
+        rules: FirewallRules { mode, ports },
+    };
+    bench.click(&modes("Protected (recommended)"));
+    assert_eq!(bench.commands(), [set(FirewallMode::Protected, Vec::new())]);
+    bench.answer(Ok(()));
+    bench.see(&with_firewall(FirewallMode::Protected, true));
+    assert!(bench.all(AccessibleRole::Button, "Choose").is_empty());
+
+    bench.click(&modes("Unrestricted"));
+    assert!(bench.commands().is_empty());
+    assert_eq!(bench.dialog().kind, dialog_kind::QUESTION);
+    assert_eq!(bench.ui().get_firewall().mode, 0, "the service decides");
+    bench.key("\n");
+    assert!(bench.commands().is_empty(), "Enter is the safe answer");
+    bench.click(&modes("Unrestricted"));
+    bench.click(&bench.button("Open without limits"));
+    assert_eq!(
+        bench.commands(),
+        [set(FirewallMode::Unrestricted, Vec::new())]
+    );
+    bench.answer(Err(refused(
+        507,
+        "The firewall of the interface could not be set: x",
+    )));
+    assert!(!bench.dialog().error.is_empty());
+    bench.key(Key::Escape);
+
+    bench.see(&with_firewall(FirewallMode::Custom, true));
+    assert_eq!(
+        bench.ui().get_firewall().command,
+        "sudo ufw allow in on rustmin0"
+    );
+    bench.ui().invoke_firewall_ports_chosen("80/icmp".into());
+    assert!(!bench.ui().get_firewall().error.is_empty());
+    assert!(bench.commands().is_empty());
+    bench
+        .ui()
+        .invoke_firewall_ports_chosen("27015-27030/udp".into());
+    let ports = PortRule {
+        protocol: PortProtocol::Udp,
+        first: 27015,
+        last: 27030,
+    };
+    assert_eq!(bench.commands(), [set(FirewallMode::Custom, vec![ports])]);
+    assert!(bench.ui().get_firewall().error.is_empty());
+}
+
+#[test]
+fn the_other_address_and_the_shared_folders_come_from_the_address_of_the_member() {
+    assert_eq!(
+        manage::ipv6_of("26.1.2.3").as_deref(),
+        Some("fdfd::1a01:203")
+    );
+    assert_eq!(manage::ipv6_of("26.1.2"), None);
+    let bench = Bench::new();
+    bench.ui().invoke_open_shared_folders("26.1.2.3".into());
+    bench
+        .ui()
+        .invoke_open_shared_folders("26.1.2.3/$(id)".into());
+    assert_eq!(*bench.opened.borrow(), ["smb://26.1.2.3/"]);
 }

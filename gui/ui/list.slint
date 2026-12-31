@@ -68,9 +68,40 @@ component PeerMenu inherits ContextMenuArea {
         }
         MenuSeparator { }
         MenuItem {
+            title: entry.blocked ? @tr("Show the chat messages again") : @tr("Block the chat messages");
+            enabled: Ui.identity.live;
+            activated => { Ui.manage-member(entry.nid, entry.rid, entry.blocked ? 8 : 7); }
+        }
+        if entry.can-administer: Menu {
+            title: @tr("Administration");
+            MenuItem {
+                title: entry.administrator ? @tr("Take back the administrator role") : @tr("Make administrator");
+                activated => { Ui.manage-member(entry.nid, entry.rid, entry.administrator ? 4 : 3); }
+            }
+            MenuItem {
+                title: entry.muted ? @tr("Let write in the chat") : @tr("Mute in the chat");
+                activated => { Ui.manage-member(entry.nid, entry.rid, entry.muted ? 6 : 5); }
+            }
+            MenuItem {
+                title: @tr("Remove from the network…");
+                activated => { Ui.manage-member(entry.nid, entry.rid, 2); }
+            }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: @tr("Open shared folders");
+            enabled: entry.vip != "—";
+            activated => { Ui.open-shared-folders(entry.vip); }
+        }
+        MenuItem {
             title: @tr("Copy IP");
             enabled: entry.vip != "—";
             activated => { Ui.copy-text(entry.vip); }
+        }
+        MenuItem {
+            title: @tr("Copy IPv6 address");
+            enabled: entry.vip != "—";
+            activated => { Ui.copy-ipv6(entry.vip); }
         }
         MenuItem {
             title: @tr("Copy name");
@@ -88,6 +119,38 @@ component PeerMenu inherits ContextMenuArea {
     }
 }
 
+/// For somebody who is listed in a network, but cannot be reached through it.
+component OutsideMenu inherits ContextMenuArea {
+    in-out property <ListRow> entry;
+    x: 0;
+    y: 0;
+    width: 0;
+    height: 0;
+    Menu {
+        MenuItem {
+            title: entry.name + " — " + entry.label;
+            enabled: false;
+        }
+        MenuSeparator { }
+        if entry.can-administer && entry.waiting: MenuItem {
+            title: @tr("Accept");
+            activated => { Ui.manage-member(entry.nid, entry.rid, 0); }
+        }
+        if entry.can-administer && entry.waiting: MenuItem {
+            title: @tr("Refuse");
+            activated => { Ui.manage-member(entry.nid, entry.rid, 1); }
+        }
+        if entry.can-administer && !entry.waiting: MenuItem {
+            title: @tr("Remove from the network…");
+            activated => { Ui.manage-member(entry.nid, entry.rid, 2); }
+        }
+        MenuItem {
+            title: @tr("Copy name");
+            activated => { Ui.copy-text(entry.name); }
+        }
+    }
+}
+
 component NetworkMenu inherits ContextMenuArea {
     in-out property <ListRow> entry;
     x: 0;
@@ -97,7 +160,7 @@ component NetworkMenu inherits ContextMenuArea {
     Menu {
         MenuItem {
             title: @tr("Open chat");
-            enabled: Ui.identity.live;
+            enabled: Ui.identity.live && !entry.waiting;
             activated => { Ui.open-network-chat(entry.network); }
         }
         MenuItem {
@@ -109,6 +172,15 @@ component NetworkMenu inherits ContextMenuArea {
             activated => { Ui.toggle-network(entry.network); }
         }
         MenuSeparator { }
+        if entry.can-administer: MenuItem {
+            title: @tr("Network settings…");
+            activated => { Ui.open-network-settings(entry.nid); }
+        }
+        MenuItem {
+            title: entry.off ? @tr("Turn this network on") : @tr("Turn this network off");
+            enabled: Ui.identity.live && !entry.waiting && entry.nid != "";
+            activated => { Ui.switch-network(entry.nid, entry.off); }
+        }
         MenuItem {
             title: @tr("Leave network…") + (Ui.identity.blocked != "" ? " (" + Ui.identity.blocked + ")" : "");
             enabled: Ui.identity.powered;
@@ -135,7 +207,7 @@ component GroupRow inherits Rectangle {
     background: touch.has-hover ? Theme.hover : transparent;
     border-radius: Theme.r-control;
     accessible-role: button;
-    accessible-label: entry.network + ", " + entry.count-label + ", " + (entry.expanded ? @tr("expanded") : @tr("collapsed"));
+    accessible-label: entry.network + ", " + (entry.count-label != "" ? entry.count-label + ", " : "") + (entry.note != "" ? entry.note + ", " : "") + (entry.expanded ? @tr("expanded") : @tr("collapsed"));
     accessible-expandable: true;
     accessible-expanded: entry.expanded;
     accessible-action-default => { Ui.toggle-network(entry.network); }
@@ -176,6 +248,14 @@ component GroupRow inherits Rectangle {
                     TooltipBody { content: entry.network; }
                 }
             }
+            if entry.note != "": Text {
+                text: entry.note;
+                color: Theme.c.warn;
+                font-size: Theme.t-small;
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 0px;
+            }
             Text {
                 text: compact-mode ? entry.short-count : entry.count-label;
                 color: Theme.c.muted;
@@ -209,7 +289,7 @@ component PeerRow inherits Rectangle {
     background: marked ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
     border-radius: Theme.r-control;
     accessible-role: list-item;
-    accessible-label: entry.name + ", " + entry.vip + ", " + entry.label + (entry.latency != "" ? ", " + entry.latency : "");
+    accessible-label: entry.name + ", " + entry.vip + ", " + entry.label + (entry.note != "" ? ", " + entry.note : "") + (entry.latency != "" ? ", " + entry.latency : "");
     accessible-description: entry.hint;
     accessible-item-selectable: !compact-mode;
     accessible-item-selected: entry.selected;
@@ -239,9 +319,19 @@ component PeerRow inherits Rectangle {
                 min-width: compact-mode ? 40px : 110px;
                 preferred-width: name-text.preferred-width;
                 horizontal-stretch: 1;
+                if entry.note != "" && !compact-mode && name-text.width + 8px < self.width: Text {
+                    x: name-text.width + 8px;
+                    width: parent.width - self.x;
+                    height: parent.height;
+                    text: entry.note;
+                    color: marked ? Theme.c.text : Theme.c.muted;
+                    font-size: Theme.t-caption;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
                 name-text := Text {
                     x: 0;
-                    width: parent.width;
+                    width: min(parent.width, self.preferred-width);
                     height: parent.height;
                     text: entry.name;
                     color: entry.dimmed && !marked ? Theme.c.muted : Theme.c.text;
@@ -326,9 +416,84 @@ component PeerRow inherits Rectangle {
     Cursor { active: current; }
     if compact-mode: Tooltip {
         TooltipBody {
-            content: entry.name + "\n" + entry.label + (entry.latency != "" ? ", " + entry.latency : "") + (entry.hint != "" ? "\n" + entry.hint : "");
+            content: entry.name + "\n" + entry.label + (entry.note != "" ? ", " + entry.note : "") + (entry.latency != "" ? ", " + entry.latency : "") + (entry.hint != "" ? "\n" + entry.hint : "");
         }
     }
+}
+
+/// Somebody who wants to join, with the two answers, or a member who turned the network off.
+component OutsideRow inherits Rectangle {
+    in property <ListRow> entry;
+    in property <bool> compact-mode;
+    in property <bool> current;
+    callback menu(length, length);
+    property <bool> asks: entry.waiting && entry.can-administer;
+    background: touch.has-hover ? Theme.hover : transparent;
+    border-radius: Theme.r-control;
+    accessible-role: list-item;
+    accessible-label: entry.name + ", " + entry.label;
+    accessible-action-default => { root.menu(root.absolute-position.x + 24px, root.absolute-position.y + root.height); }
+    touch := TouchArea {
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: compact-mode ? 14px : 28px;
+        padding-right: compact-mode ? 10px : 8px;
+        spacing: compact-mode ? 6px : 12px;
+        IconPath {
+            y: (parent.height - self.height) / 2;
+            d: Icons.person;
+            size: Theme.shape.flush || compact-mode ? 14px : 16px;
+            tone-color: entry.waiting ? Theme.c.warn : Theme.c.muted;
+        }
+        Text {
+            text: entry.name;
+            color: entry.waiting ? Theme.c.text : Theme.c.muted;
+            font-size: Theme.t-body;
+            vertical-alignment: center;
+            overflow: elide;
+            min-width: 40px;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: entry.label;
+            color: entry.waiting ? Theme.c.warn : Theme.c.muted;
+            font-size: Theme.t-small;
+            vertical-alignment: center;
+        }
+        if asks: IconButton {
+            y: (parent.height - self.height) / 2;
+            side: 24px;
+            tab-stop: false;
+            glyph: Icons.check;
+            hint: @tr("Accept");
+            tone-color: Theme.c.ok;
+            clicked => { Ui.manage-member(entry.nid, entry.rid, 0); }
+        }
+        if asks: IconButton {
+            y: (parent.height - self.height) / 2;
+            side: 24px;
+            tab-stop: false;
+            glyph: Icons.close;
+            hint: @tr("Refuse");
+            tone-color: Theme.c.bad;
+            clicked => { Ui.manage-member(entry.nid, entry.rid, 1); }
+        }
+        if !asks: IconButton {
+            y: (parent.height - self.height) / 2;
+            side: 24px;
+            tab-stop: false;
+            glyph: Icons.more;
+            hint: @tr("Member actions");
+            tone-color: touch.has-hover || current ? Theme.c.text : Theme.c.muted;
+            clicked => { root.menu(self.absolute-position.x - 176px, self.absolute-position.y + self.height); }
+        }
+    }
+    Cursor { active: current; }
 }
 
 component NoteRow inherits Rectangle {
@@ -401,6 +566,9 @@ export component PeerList inherits Rectangle {
         } else if entry.kind == 1 {
             peer-menu.entry = entry;
             peer-menu.show({ x: at-x - root.absolute-position.x, y: at-y - root.absolute-position.y });
+        } else if entry.kind == 4 {
+            outside-menu.entry = entry;
+            outside-menu.show({ x: at-x - root.absolute-position.x, y: at-y - root.absolute-position.y });
         }
     }
     function open-menu-at-cursor() {
@@ -411,6 +579,7 @@ export component PeerList inherits Rectangle {
     }
     peer-menu := PeerMenu { compact-mode: root.compact-mode; }
     network-menu := NetworkMenu { }
+    outside-menu := OutsideMenu { }
     changed scroll-request => {
         if cursor-y < -list.content-y {
             list.content-y = -cursor-y;
@@ -431,7 +600,7 @@ export component PeerList inherits Rectangle {
             if e.text == Key.RightArrow { Ui.list-open(1); return accept; }
             if e.text == Key.LeftArrow { Ui.list-open(-1); return accept; }
             if e.text == "\n" || e.text == " " {
-                if compact-mode && Ui.list-cursor-is-peer { open-menu-at-cursor(); } else { Ui.list-open(0); }
+                if (compact-mode && Ui.list-cursor-is-peer) || (Ui.list-cursor < Ui.list-rows.length && Ui.list-rows[Ui.list-cursor].kind == 4) { open-menu-at-cursor(); } else { Ui.list-open(0); }
                 return accept;
             }
             if e.text == Key.Menu || (e.text == Key.F10 && e.modifiers.shift) { open-menu-at-cursor(); return accept; }
@@ -458,7 +627,13 @@ export component PeerList inherits Rectangle {
                     grab => { keys.focus(); Ui.list-point(i); }
                     menu(x, y) => { keys.focus(); Ui.list-point(i); open-menu(entry, x, y); }
                 }
-                if entry.kind >= 2: NoteRow {
+                if entry.kind == 4: OutsideRow {
+                    entry: entry;
+                    compact-mode: compact-mode;
+                    current: current;
+                    menu(x, y) => { keys.focus(); Ui.list-point(i); open-menu(entry, x, y); }
+                }
+                if entry.kind == 2 || entry.kind == 3: NoteRow {
                     entry: entry;
                     compact-mode: compact-mode;
                     current: current;

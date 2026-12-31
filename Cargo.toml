@@ -1,6 +1,6 @@
 [package]
 name = "rustmin-vpn"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 description = "Unofficial native Linux client compatible with Radmin VPN"
 authors = ["Rustmin VPN project"]
@@ -25,7 +25,6 @@ crc = "3"
 
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
-serde_bytes = "0.11"
 bytes = "1"
 serde_json = "1"
 toml = "1.2"

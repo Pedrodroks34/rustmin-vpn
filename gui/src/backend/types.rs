@@ -26,6 +26,7 @@ pub struct Network {
     pub name: String,
     pub owned: bool,
     pub peers: Vec<u64>,
+    pub standing: super::wire::Standing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +46,8 @@ pub struct Peer {
     /// How long the present link has been authenticated.
     pub connected_ms: Option<u64>,
     pub policy: super::wire::PeerPolicy,
+    /// This device does not want its chat messages.
+    pub blocked: bool,
 }
 
 impl Peer {
@@ -64,6 +67,7 @@ impl Peer {
             rtt_us: None,
             connected_ms: None,
             policy: Default::default(),
+            blocked: false,
         }
     }
 }
@@ -124,6 +128,8 @@ pub struct DaemonSnapshot {
     pub transport_control: bool,
     /// The networks first, in the order of their names.
     pub chats: Vec<super::wire::ChatSummary>,
+    /// Nothing when the service has none.
+    pub firewall: Option<super::wire::FirewallState>,
 }
 
 impl DaemonSnapshot {
@@ -154,6 +160,7 @@ impl DaemonSnapshot {
             vpn: Default::default(),
             transport_control: false,
             chats: Vec::new(),
+            firewall: None,
         }
     }
 

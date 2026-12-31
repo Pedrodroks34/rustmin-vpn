@@ -57,7 +57,14 @@ pub const TAG_SH_BLOB: TlvTag = TlvTag(0x0A00030E);
 pub const TAG_SEQUENCE: TlvTag = TlvTag(0x010003BE);
 pub const TAG_JOIN_STATUS: TlvTag = TlvTag(0x02000303);
 pub const TAG_DESCRIPTOR: TlvTag = TlvTag(0x00001314);
-pub const TAG_NETWORK_TYPE: TlvTag = TlvTag(0x0B000308);
+pub const TAG_ASK_TO_JOIN: TlvTag = TlvTag(0x0B000308);
+pub const TAG_CLOSED: TlvTag = TlvTag(0x0B000323);
+pub const TAG_PASSWORD_CHANGED: TlvTag = TlvTag(0x0B00031C);
+pub const TAG_ENABLED: TlvTag = TlvTag(0x0B000316);
+pub const TAG_NETWORK_FLAGS: TlvTag = TlvTag(0x010003A3);
+pub const TAG_MEMBER_FLAGS: TlvTag = TlvTag(0x010003A4);
+pub const TAG_NETWORK_SETTINGS: TlvTag = TlvTag(0x00001329);
+pub const TAG_BLOCKED_CHANGE: TlvTag = TlvTag(0x00001355);
 pub const TAG_VERIFIER: TlvTag = TlvTag(0x0A000307);
 pub const TAG_CANDIDATES: TlvTag = TlvTag(0x01000317);
 pub const TAG_IP_ENDPOINT: TlvTag = TlvTag(0x01000318);
@@ -90,6 +97,10 @@ pub const TAG_LOGIN_PROFILE_C: TlvTag = TlvTag(0x0100025A);
 pub const TAG_IDENTIFICATION: TlvTag = TlvTag(0x0000122F);
 pub const TAG_NODE_NAME: TlvTag = TlvTag(0x03000304);
 pub const TAG_PRESENCE: TlvTag = TlvTag(0x010003A0);
+/// The older form of the presence. The official program reads it when the other is missing.
+pub const TAG_ONLINE: TlvTag = TlvTag(0x0B00037E);
+/// Grows with each message of changes. This client does not need it.
+pub const TAG_CHANGE_NUMBER: TlvTag = TlvTag(0x010003A6);
 pub const TAG_VERSION: TlvTag = TlvTag(0x00001286);
 pub const TAG_COMPONENT: TlvTag = TlvTag(0x010001EC);
 pub const TAG_CLIENT_VERSION_TEXT: TlvTag = TlvTag(0x030001ED);
@@ -332,10 +343,13 @@ pub enum NetworkActionCode {
     Join = 2,
     Leave = 3,
     Kick = 4,
+    ApproveMember = 5,
+    UpdateNetwork = 6,
     Delete = 7,
     PromoteAdmin = 8,
     DemoteAdmin = 9,
     RenameDevice = 10,
+    SwitchNetwork = 11,
     Unknown(u32),
 }
 
@@ -346,10 +360,13 @@ impl From<u32> for NetworkActionCode {
             2 => Self::Join,
             3 => Self::Leave,
             4 => Self::Kick,
+            5 => Self::ApproveMember,
+            6 => Self::UpdateNetwork,
             7 => Self::Delete,
             8 => Self::PromoteAdmin,
             9 => Self::DemoteAdmin,
             10 => Self::RenameDevice,
+            11 => Self::SwitchNetwork,
             other => Self::Unknown(other),
         }
     }
@@ -362,10 +379,13 @@ impl From<NetworkActionCode> for u32 {
             NetworkActionCode::Join => 2,
             NetworkActionCode::Leave => 3,
             NetworkActionCode::Kick => 4,
+            NetworkActionCode::ApproveMember => 5,
+            NetworkActionCode::UpdateNetwork => 6,
             NetworkActionCode::Delete => 7,
             NetworkActionCode::PromoteAdmin => 8,
             NetworkActionCode::DemoteAdmin => 9,
             NetworkActionCode::RenameDevice => 10,
+            NetworkActionCode::SwitchNetwork => 11,
             NetworkActionCode::Unknown(v) => v,
         }
     }
@@ -402,6 +422,7 @@ impl From<NetworkRole> for u32 {
     }
 }
 
+/// The codes 7 to 25 were seen with the official service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u32)]
 pub enum ErrorCode {
@@ -409,10 +430,14 @@ pub enum ErrorCode {
     NotFound = 2,
     NotMember = 3,
     Forbidden = 5,
-    NameTaken = 6,
-    InvalidRequest = 7,
+    /// Also the answer for a network that does not exist: the service does not tell them apart.
+    PasswordNeeded = 7,
+    NoSuchPublicNetwork = 9,
+    NetworkClosed = 15,
+    NameTaken = 16,
     LastAdmin = 19,
-    NetworkFull = 20,
+    AccessDenied = 20,
+    NoSuchMember = 25,
     Unknown(u32),
 }
 
@@ -423,12 +448,91 @@ impl From<u32> for ErrorCode {
             2 => Self::NotFound,
             3 => Self::NotMember,
             5 => Self::Forbidden,
-            6 => Self::NameTaken,
-            7 => Self::InvalidRequest,
+            7 => Self::PasswordNeeded,
+            9 => Self::NoSuchPublicNetwork,
+            15 => Self::NetworkClosed,
+            16 => Self::NameTaken,
             19 => Self::LastAdmin,
-            20 => Self::NetworkFull,
+            20 => Self::AccessDenied,
+            25 => Self::NoSuchMember,
             other => Self::Unknown(other),
         }
+    }
+}
+
+impl std::fmt::Display for ErrorCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::PasswordNeeded => {
+                "this network does not exist, or it cannot be joined without the password"
+            }
+            Self::NoSuchPublicNetwork => "there is no public network with this name",
+            Self::NetworkClosed => "the network is closed to new members",
+            Self::NameTaken => "the name of the network is already in use",
+            Self::LastAdmin => "this device is the last administrator of the network",
+            Self::AccessDenied => "only an administrator of the network can do this",
+            Self::NoSuchMember => "this device is not a member of the network",
+            other => return write!(f, "error {other:?}"),
+        })
+    }
+}
+
+/// What the administrators of a network chose.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkOptions {
+    /// A device can ask to join without the password, and an administrator approves it.
+    pub ask_to_join: bool,
+    pub closed: bool,
+    /// One of the gaming networks of the official service, which anybody can join.
+    pub public: bool,
+}
+
+/// How one device is in one network.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberFlags {
+    pub muted: bool,
+    /// The device turned this network off for itself and stays a member.
+    pub off: bool,
+}
+
+/// The flags of a network record: the options, and how this device is in it. Bit 5 is there only in
+/// the answers to a creation and a join, and its meaning is not known.
+fn network_flags(bits: u32) -> (NetworkOptions, MemberFlags) {
+    (
+        NetworkOptions {
+            ask_to_join: bits & 1 != 0,
+            closed: bits & 2 != 0,
+            public: bits & 4 != 0,
+        },
+        MemberFlags {
+            muted: bits & 8 != 0,
+            off: bits & 0x10 != 0,
+        },
+    )
+}
+
+fn raw_network_flags(fields: &[(u32, Vec<u8>)]) -> (NetworkOptions, MemberFlags) {
+    if let Some(bits) = raw_find(fields, TAG_NETWORK_FLAGS.0).and_then(raw_u32_val) {
+        return network_flags(bits);
+    }
+    let flag =
+        |tag: TlvTag| raw_find(fields, tag.0).is_some_and(|value| value.iter().any(|b| *b != 0));
+    let options = NetworkOptions {
+        ask_to_join: flag(TAG_ASK_TO_JOIN),
+        closed: flag(TAG_CLOSED),
+        public: flag(TAG_PUBLIC),
+    };
+    (options, MemberFlags::default())
+}
+
+/// The official service leaves the field out when no flag is set, also when it was set before.
+fn raw_member_flags(fields: &[(u32, Vec<u8>)]) -> MemberFlags {
+    let bits = raw_find(fields, TAG_MEMBER_FLAGS.0)
+        .and_then(raw_u32_val)
+        .unwrap_or(0);
+    MemberFlags {
+        muted: bits & 1 != 0,
+        off: bits & 2 != 0,
     }
 }
 
@@ -437,6 +541,8 @@ pub struct Network {
     pub nid: [u8; 16],
     pub name: String,
     pub role: Option<NetworkRole>,
+    pub options: NetworkOptions,
+    pub flags: MemberFlags,
 }
 
 impl Network {
@@ -459,8 +565,15 @@ impl Network {
         let name = network_name_from_wire(name_wire)?;
 
         let role = msg.get_u32(TAG_ROLE).map(NetworkRole::from);
+        let (options, flags) = network_flags(msg.get_u32(TAG_NETWORK_FLAGS).unwrap_or(0));
 
-        Ok(Self { nid, name, role })
+        Ok(Self {
+            nid,
+            name,
+            role,
+            options,
+            flags,
+        })
     }
 }
 
@@ -557,7 +670,12 @@ impl NetworkResponse {
 
         let error_code = container.get_u32(TAG_REASON).map(ErrorCode::from);
 
-        let nid = container
+        // An approval repeats the member record, and new settings repeat the settings.
+        let nested = extract_container(&container, TAG_MEMBERSHIP)
+            .or_else(|_| extract_container(&container, TAG_NETWORK_SETTINGS))
+            .ok();
+        let subject = nested.as_ref().unwrap_or(&container);
+        let nid = subject
             .get_buffer(TAG_NID)
             .map(|b| {
                 if b.len() != 16 {
@@ -575,7 +693,7 @@ impl NetworkResponse {
             })
             .transpose()?;
 
-        let rid = container
+        let rid = subject
             .get_u64(TAG_RID)
             .map(|r| if r == 0 { None } else { Some(r) })
             .unwrap_or(None);
@@ -664,8 +782,15 @@ fn extract_container(msg: &TlvMessage, tag: TlvTag) -> Result<TlvMessage> {
     TlvMessage::parse(raw).map_err(|e| anyhow::anyhow!("container 0x{:08x} invalid: {}", tag.0, e))
 }
 
-/// Leaving, deleting, removing and the roles are about the network `nid`. The name of this device
-/// belongs to no network: `RenameDevice` sends `name` and no `nid`.
+pub struct NetworkSettings {
+    pub ask_to_join: bool,
+    pub closed: bool,
+    /// Only for a new password. It allows guesses of the password.
+    pub verifier: Option<Vec<u8>>,
+}
+
+/// Most actions are about the network `nid`. The name of this device belongs to no network:
+/// `RenameDevice` sends `name` and no `nid`.
 pub struct ManageNetworkRequest {
     pub action: NetworkActionCode,
     pub request_id: u64,
@@ -673,6 +798,8 @@ pub struct ManageNetworkRequest {
     pub nid: [u8; 16],
     pub name: String,
     pub rid: Option<u64>,
+    pub enable: Option<bool>,
+    pub settings: Option<NetworkSettings>,
 }
 
 impl ManageNetworkRequest {
@@ -688,13 +815,26 @@ impl ManageNetworkRequest {
         enc.int32(TAG_NETWORK_ACTION, self.action.into())?;
         enc.int64(TAG_REQUEST_ID, self.request_id)?;
         enc.int32(TAG_CONTEXT, self.context)?;
-        if rename {
+        if let Some(settings) = &self.settings {
+            enc.open(TAG_NETWORK_SETTINGS)?;
+            enc.guid(TAG_NID, &self.nid)?;
+            enc.flag(TAG_ASK_TO_JOIN, settings.ask_to_join)?;
+            enc.flag(TAG_CLOSED, settings.closed)?;
+            enc.flag(TAG_PASSWORD_CHANGED, settings.verifier.is_some())?;
+            if let Some(verifier) = &settings.verifier {
+                enc.blob(TAG_VERIFIER, verifier)?;
+            }
+            enc.close()?;
+        } else if rename {
             enc.text(TAG_NODE_NAME, &self.name)?;
         } else {
             enc.guid(TAG_NID, &self.nid)?;
         }
         if let Some(rid) = self.rid {
             enc.int64(TAG_RID, rid)?;
+        }
+        if let Some(enable) = self.enable {
+            enc.flag(TAG_ENABLED, enable)?;
         }
         enc.close()?;
         Ok(enc.into_inner())
@@ -1014,19 +1154,6 @@ pub struct PublicNetwork {
     pub member_total: u32,
 }
 
-impl PublicNetwork {
-    pub fn from_tlv(msg: &TlvMessage) -> Result<Self> {
-        let name_wire = msg
-            .get_buffer(TAG_NETWORK_DISPLAY_NAME)
-            .ok_or_else(|| anyhow::anyhow!("public network without tag network name 0x03000306"))?;
-        let name = String::from_utf8(name_wire.to_vec())?;
-        let member_total = msg
-            .get_u32(TAG_NETWORK_MEMBER_COUNT)
-            .ok_or_else(|| anyhow::anyhow!("public network without tag member count 0x01000341"))?;
-        Ok(Self { name, member_total })
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublicNetworks {
     pub id: u64,
@@ -1034,44 +1161,35 @@ pub struct PublicNetworks {
     pub networks_list: Vec<PublicNetwork>,
 }
 
+/// More than the official service ever sent in one answer.
+pub const MAX_PUBLIC_NETWORKS: usize = 1000;
+
 impl PublicNetworks {
-    pub fn from_tlv(msg: &TlvMessage) -> Result<Self> {
-        let id = msg
-            .get_u64(TAG_REQUEST_ID)
-            .ok_or_else(|| anyhow::anyhow!("public networks without tag request id 0x02000340"))?;
-        let cursor = msg
-            .get_u64(TAG_CURSOR)
-            .ok_or_else(|| anyhow::anyhow!("public networks without tag cursor 0x0200030F"))?;
-        let result_bytes = msg
-            .get_buffer(TAG_RESULT)
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let message = raw_records(bytes)?;
+        let result = raw_find(&message, TAG_RESULT.0)
             .ok_or_else(|| anyhow::anyhow!("public networks without tag result 0x00001334"))?;
-        let result_records = raw_records(result_bytes)?;
-        let network_container_bytes =
-            raw_find(&result_records, TAG_PUBLIC_NETWORK.0).ok_or_else(|| {
-                anyhow::anyhow!("public networks without tag public network 0x00001333")
-            })?;
-        let network_records = raw_records(network_container_bytes)?;
-        let mut networks_list = Vec::new();
-        for (tag, bytes) in network_records {
-            if tag == TAG_PUBLIC_NETWORK.0 {
-                let network_fields = raw_records(&bytes)?;
-                let name_wire =
-                    raw_find(&network_fields, TAG_NETWORK_DISPLAY_NAME.0).ok_or_else(|| {
-                        anyhow::anyhow!("public network without network name 0x03000306")
-                    })?;
-                let name = String::from_utf8(name_wire.to_vec())?;
-                let member_total = raw_u32_val(
-                    raw_find(&network_fields, TAG_NETWORK_MEMBER_COUNT.0).ok_or_else(|| {
-                        anyhow::anyhow!("public network without member count 0x01000341")
-                    })?,
-                )
-                .ok_or_else(|| anyhow::anyhow!("public network with an invalid member count"))?;
-                networks_list.push(PublicNetwork { name, member_total });
-            }
-        }
+        let result = raw_records(result)?;
+        let number = |tag: TlvTag| raw_find(&result, tag.0).and_then(raw_u64_val);
+        let id = number(TAG_REQUEST_ID)
+            .ok_or_else(|| anyhow::anyhow!("public networks without tag request id 0x02000340"))?;
+        let networks_list = result
+            .iter()
+            .filter(|(tag, _)| *tag == TAG_PUBLIC_NETWORK.0)
+            .take(MAX_PUBLIC_NETWORKS)
+            .filter_map(|(_, bytes)| {
+                let fields = raw_records(bytes).ok()?;
+                let name = raw_find(&fields, TAG_NETWORK_DISPLAY_NAME.0)?;
+                Some(PublicNetwork {
+                    name: network_name_from_wire(name).ok()?,
+                    member_total: raw_find(&fields, TAG_NETWORK_MEMBER_COUNT.0)
+                        .and_then(raw_u32_val)?,
+                })
+            })
+            .collect();
         Ok(Self {
             id,
-            cursor,
+            cursor: number(TAG_CURSOR).unwrap_or(0),
             networks_list,
         })
     }
@@ -1085,22 +1203,15 @@ pub struct PublicSearch {
 }
 
 impl PublicSearch {
-    pub fn to_tlv(&self, msg: &mut TlvMessage) {
-        msg.records
-            .push(TlvRecord::new_u64(TAG_REQUEST_ID, self.id));
-        msg.records
-            .push(TlvRecord::new_u64(TAG_CURSOR, self.cursor));
-        msg.records
-            .push(TlvRecord::new_string(TAG_QUERY, self.text_value.clone()));
-    }
-
-    pub fn encode<'a>(&self, buf: &'a mut [u8]) -> Result<&'a [u8]> {
-        let mut msg = TlvMessage::new();
-        self.to_tlv(&mut msg);
-        let encoded = msg.to_bytes();
-        let len = encoded.len().min(buf.len());
-        buf[..len].copy_from_slice(&encoded);
-        Ok(&buf[..len])
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let mut out = TlvEncoder::new();
+        out.message(CLIENT_DIRECTION, ClientOp::SearchNetworks as u32)?;
+        out.open(TAG_QUERY)?;
+        out.int64(TAG_REQUEST_ID, self.id)?;
+        out.int64(TAG_CURSOR, self.cursor)?;
+        out.text(TAG_NETWORK_DISPLAY_NAME, &self.text_value)?;
+        out.close()?;
+        Ok(out.into_inner())
     }
 }
 
@@ -1111,8 +1222,19 @@ pub enum NetworkChange {
     RoleEvent(RoleEvent),
     MemberRemoved(MemberRemoved),
     NetworkDeleted([u8; 16]),
-    Presence { rid: u64, presence: u32 },
-    MemberRenamed { rid: u64, name: String },
+    Presence {
+        rid: u64,
+        presence: u32,
+    },
+    MemberRenamed {
+        rid: u64,
+        name: String,
+    },
+    /// This device blocked the messages of that one, or stopped it.
+    Blocked {
+        rid: u64,
+        blocked: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1120,6 +1242,7 @@ pub struct MemberUpsert {
     pub nid: [u8; 16],
     pub rid: u64,
     pub role: Option<NetworkRole>,
+    pub flags: MemberFlags,
     pub peer: Option<PeerInfo>,
 }
 
@@ -1128,6 +1251,7 @@ pub struct NetworkUpsert {
     pub nid: [u8; 16],
     pub name: String,
     pub role: Option<NetworkRole>,
+    pub options: NetworkOptions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1136,6 +1260,7 @@ pub struct RoleEvent {
     pub author: Option<u64>,
     pub nid: [u8; 16],
     pub role: Option<NetworkRole>,
+    pub flags: MemberFlags,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1145,17 +1270,9 @@ pub struct MemberRemoved {
     pub nid: [u8; 16],
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct JoinApproved {
-    pub rows: Vec<ApprovalRow>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ApprovalRow {
-    pub nid: [u8; 16],
-    pub rid: u64,
-    pub role: NetworkRole,
-}
+/// The presence is a set of bits. Only these two are known.
+pub const PRESENCE_ONLINE: u32 = 1;
+pub const PRESENCE_BLOCKED: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeerInfo {
@@ -1198,7 +1315,7 @@ impl NetworksChanges {
                         .and_then(|fields| parse_member_upsert_raw(&fields))
                         .map(NetworkChange::MemberUpsert),
                 )
-            } else if tag == TAG_NETWORK_UPSERT.0 {
+            } else if tag == TAG_NETWORK_UPSERT.0 || tag == TAG_NETWORK_SETTINGS.0 {
                 Some(
                     raw_records(&bytes)
                         .and_then(|fields| parse_network_upsert_raw(&fields))
@@ -1214,6 +1331,16 @@ impl NetworksChanges {
                 Some(raw_records(&bytes).and_then(|fields| parse_presence_raw(&fields)))
             } else if tag == TAG_MEMBER_RENAMED.0 {
                 Some(raw_records(&bytes).and_then(|fields| parse_member_renamed_raw(&fields)))
+            } else if tag == TAG_BLOCKED_CHANGE.0 {
+                Some(
+                    raw_records(&bytes).and_then(|fields| match parse_presence_raw(&fields)? {
+                        NetworkChange::Presence { rid, presence } => Ok(NetworkChange::Blocked {
+                            rid,
+                            blocked: presence & PRESENCE_BLOCKED != 0,
+                        }),
+                        other => Ok(other),
+                    }),
+                )
             } else {
                 None
             };
@@ -1230,11 +1357,14 @@ impl NetworksChanges {
                     &raw_records(&bytes)?,
                 )?));
             } else if tag == TAG_NETWORK_DELETED.0 {
-                let nid: [u8; 16] = bytes.as_slice().try_into().map_err(|_| {
-                    anyhow::anyhow!("deleted network with a nid of {} bytes", bytes.len())
-                })?;
+                let nid = match <[u8; 16]>::try_from(bytes.as_slice()) {
+                    Ok(nid) => nid,
+                    Err(_) => raw_find(&raw_records(&bytes)?, TAG_NID.0)
+                        .and_then(|nid| nid.try_into().ok())
+                        .ok_or_else(|| anyhow::anyhow!("deleted network without a valid nid"))?,
+                };
                 changes.push(NetworkChange::NetworkDeleted(nid));
-            } else {
+            } else if tag != TAG_CHANGE_NUMBER.0 {
                 dropped = dropped.saturating_add(1);
             }
         }
@@ -1300,6 +1430,7 @@ fn parse_member_upsert_raw(fields: &[(u32, Vec<u8>)]) -> Result<MemberUpsert> {
         nid,
         rid,
         role,
+        flags: raw_member_flags(fields),
         peer,
     })
 }
@@ -1322,7 +1453,12 @@ fn parse_network_upsert_raw(fields: &[(u32, Vec<u8>)]) -> Result<NetworkUpsert> 
     let role = raw_find(fields, TAG_ROLE.0)
         .and_then(raw_u32_val)
         .map(NetworkRole::from);
-    Ok(NetworkUpsert { nid, name, role })
+    Ok(NetworkUpsert {
+        nid,
+        name,
+        role,
+        options: raw_network_flags(fields).0,
+    })
 }
 
 fn parse_role_event_raw(fields: &[(u32, Vec<u8>)]) -> Result<RoleEvent> {
@@ -1350,6 +1486,7 @@ fn parse_role_event_raw(fields: &[(u32, Vec<u8>)]) -> Result<RoleEvent> {
         author,
         nid,
         role,
+        flags: raw_member_flags(fields),
     })
 }
 
@@ -1377,41 +1514,6 @@ fn parse_member_removed_raw(fields: &[(u32, Vec<u8>)]) -> Result<MemberRemoved> 
     })
 }
 
-impl JoinApproved {
-    pub fn from_tlv(msg: &TlvMessage) -> Result<Self> {
-        let mut rows = Vec::new();
-        for rec in msg.records.iter() {
-            if rec.tag == TAG_MEMBERSHIP {
-                let fields = raw_records(rec.as_bytes())?;
-                let nid_bytes = raw_find(&fields, TAG_NID.0)
-                    .ok_or_else(|| anyhow::anyhow!("approval row without nid 0x0D000309"))?;
-                if nid_bytes.len() != 16 {
-                    return Err(anyhow::anyhow!(
-                        "approval row nid with {} bytes (expected 16)",
-                        nid_bytes.len()
-                    ));
-                }
-                let mut nid = [0u8; 16];
-                nid.copy_from_slice(nid_bytes);
-                let rid = raw_u64_val(
-                    raw_find(&fields, TAG_RID.0)
-                        .ok_or_else(|| anyhow::anyhow!("approval row without rid 0x020001E1"))?,
-                )
-                .ok_or_else(|| anyhow::anyhow!("approval row with an invalid rid"))?;
-                let role = raw_find(&fields, TAG_ROLE.0)
-                    .and_then(raw_u32_val)
-                    .ok_or_else(|| anyhow::anyhow!("approval row without role 0x0100030A"))?;
-                rows.push(ApprovalRow {
-                    nid,
-                    rid,
-                    role: NetworkRole::from(role),
-                });
-            }
-        }
-        Ok(Self { rows })
-    }
-}
-
 impl PeerInfo {
     pub fn from_raw(fields: &[(u32, Vec<u8>)]) -> Result<Self> {
         let rid = raw_u64_val(
@@ -1427,7 +1529,12 @@ impl PeerInfo {
             .map(u32::to_be_bytes);
         let server =
             raw_find(fields, TAG_SERVER_TEXT.0).and_then(|wire| wire_text_to_ip4(wire).ok());
-        let presence = raw_find(fields, TAG_PRESENCE.0).and_then(raw_u32_val);
+        let presence = raw_find(fields, TAG_PRESENCE.0)
+            .and_then(raw_u32_val)
+            .or_else(|| {
+                let online = raw_find(fields, TAG_ONLINE.0).and_then(raw_u32_val)?;
+                Some(if online == 0 { 0 } else { PRESENCE_ONLINE })
+            });
         Ok(Self {
             rid,
             name,
@@ -1480,22 +1587,10 @@ pub fn validate_name(name: &str) -> Result<()> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SearchItem {
-    #[serde(with = "serde_bytes")]
-    pub name_buf: [u8; 96],
-    pub name_len: u8,
-    pub member_total: u32,
-}
-
-impl SearchItem {
-    pub fn name(&self) -> &[u8] {
-        &self.name_buf[0..self.name_len as usize]
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinRequest {
     pub name: String,
+    pub public: bool,
+    /// Starts the proof of the password. Without it, the request waits for an administrator.
     pub hello: Option<Vec<u8>>,
     pub id: u64,
     pub sequence: u32,
@@ -1507,7 +1602,7 @@ impl JoinRequest {
         writer.message(CLIENT_DIRECTION, ClientOp::JoinNetwork as u32)?;
         writer.open(TAG_JOIN_REQUEST)?;
         writer.text(TAG_NETWORK_DISPLAY_NAME, &self.name)?;
-        writer.flag(TAG_PUBLIC, self.hello.is_none())?;
+        writer.flag(TAG_PUBLIC, self.public)?;
         if let Some(h) = &self.hello {
             writer.blob(TAG_SH_BLOB, h)?;
         }
@@ -1550,32 +1645,16 @@ impl JoinContinuation {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The verifier allows guesses of the password, so there is no `Debug`.
 pub struct NetworkCreation {
     pub id: u64,
     pub context: u32,
     pub name: String,
-    pub kind: NetworkKind,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum NetworkKind {
-    Public,
-    Private { verifier: Vec<u8> },
-}
-
-/// The verifier allows guesses of the password, so it is not shown.
-impl std::fmt::Debug for NetworkKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Public => f.write_str("Public"),
-            Self::Private { .. } => f.debug_struct("Private").finish_non_exhaustive(),
-        }
-    }
+    pub verifier: Vec<u8>,
 }
 
 impl NetworkCreation {
-    pub fn encode<'a>(&self, buf: &'a mut [u8]) -> Result<&'a [u8]> {
+    pub fn encode(&self) -> Result<Vec<u8>> {
         let mut writer = TlvEncoder::new();
         writer.message(CLIENT_DIRECTION, ClientOp::ManageNetwork as u32)?;
         writer.open(TAG_MANAGE_CONTAINER)?;
@@ -1583,24 +1662,12 @@ impl NetworkCreation {
         writer.int64(TAG_REQUEST_ID, self.id)?;
         writer.int32(TAG_CONTEXT, self.context)?;
         writer.open(TAG_DESCRIPTOR)?;
-        match &self.kind {
-            NetworkKind::Public => {
-                writer.flag(TAG_NETWORK_TYPE, true)?;
-            }
-            NetworkKind::Private { verifier: _ } => {
-                writer.flag(TAG_NETWORK_TYPE, false)?;
-            }
-        }
+        writer.flag(TAG_ASK_TO_JOIN, false)?;
         writer.text(TAG_NETWORK_DISPLAY_NAME, &self.name)?;
-        if let NetworkKind::Private { verifier } = &self.kind {
-            writer.blob(TAG_VERIFIER, verifier)?;
-        }
+        writer.blob(TAG_VERIFIER, &self.verifier)?;
         writer.close()?;
         writer.close()?;
-        let encoded = writer.into_inner();
-        let len = encoded.len().min(buf.len());
-        buf[..len].copy_from_slice(&encoded);
-        Ok(&buf[..len])
+        Ok(writer.into_inner())
     }
 }
 
@@ -1661,7 +1728,7 @@ pub enum JoinOutcome {
 pub struct JoinStep {
     pub id: u64,
     pub sequence: u32,
-    pub status: JoinStatus,
+    pub refused: Option<ErrorCode>,
     pub blob: Vec<u8>,
 }
 
@@ -1670,38 +1737,8 @@ impl std::fmt::Debug for JoinStep {
         f.debug_struct("JoinStep")
             .field("id", &self.id)
             .field("sequence", &self.sequence)
-            .field("status", &self.status)
+            .field("refused", &self.refused)
             .finish_non_exhaustive()
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[repr(u32)]
-pub enum JoinStatus {
-    Ok = 0,
-    NotFound = 1,
-    NotMember = 2,
-    Forbidden = 3,
-    WrongPassword = 4,
-    NetworkFull = 5,
-    InvalidRequest = 6,
-    LastAdmin = 7,
-    Unknown(u32),
-}
-
-impl From<u32> for JoinStatus {
-    fn from(v: u32) -> Self {
-        match v {
-            0 => JoinStatus::Ok,
-            1 => JoinStatus::NotFound,
-            2 => JoinStatus::NotMember,
-            3 => JoinStatus::Forbidden,
-            4 => JoinStatus::WrongPassword,
-            5 => JoinStatus::NetworkFull,
-            6 => JoinStatus::InvalidRequest,
-            7 => JoinStatus::LastAdmin,
-            other => JoinStatus::Unknown(other),
-        }
     }
 }
 
@@ -1788,7 +1825,6 @@ pub enum ServerMessage {
     Redirect(Redirect),
     NetworkResponse(NetworkResponse),
     JoinStep(JoinStep),
-    JoinApproved(JoinApproved),
     Refusal(Refusal),
     PublicNetworks(PublicNetworks),
     NewConnection(NewConnection),
@@ -1816,7 +1852,6 @@ impl ServerMessage {
             ServerMessage::Redirect(_) => "Redirect",
             ServerMessage::NetworkResponse(_) => "NetworkResponse",
             ServerMessage::JoinStep(_) => "JoinStep",
-            ServerMessage::JoinApproved(_) => "JoinApproved",
             ServerMessage::Refusal(_) => "Refusal",
             ServerMessage::PublicNetworks(_) => "PublicNetworks",
             ServerMessage::NewConnection(_) => "NewConnection",
@@ -1844,9 +1879,9 @@ impl ServerMessage {
                 Ok(ServerMessage::LoginComplete(LoginComplete::from_tlv(&msg)?))
             }
             ServerOp::Networks => Ok(ServerMessage::Networks(Networks::from_tlv(&msg)?)),
-            ServerOp::NetworksChanges => Ok(ServerMessage::NetworksChanges(
-                NetworksChanges::from_tlv(&msg)?,
-            )),
+            ServerOp::NetworksChanges | ServerOp::JoinApproved => Ok(
+                ServerMessage::NetworksChanges(NetworksChanges::from_tlv(&msg)?),
+            ),
             ServerOp::Heartbeat => Ok(ServerMessage::Heartbeat(Heartbeat {
                 timestamp: msg.get_u64(TAG_TIMESTAMP).unwrap_or(0),
             })),
@@ -1864,15 +1899,13 @@ impl ServerMessage {
                 Ok(ServerMessage::JoinStep(JoinStep {
                     id: target.get_u64(TAG_REQUEST_ID).unwrap_or(0),
                     sequence: target.get_u32(TAG_SEQUENCE).unwrap_or(0),
-                    status: target
+                    // The upper half was 6 in every refusal. The lower half is the code.
+                    refused: target
                         .get_u64(TAG_JOIN_STATUS)
-                        .map(|s| JoinStatus::from(u32::try_from(s).unwrap_or(u32::MAX)))
-                        .unwrap_or(JoinStatus::Ok),
+                        .filter(|status| *status != 0)
+                        .map(|status| ErrorCode::from(status as u32)),
                     blob: target.get_buffer(TAG_SH_BLOB).unwrap_or(&[]).to_vec(),
                 }))
-            }
-            ServerOp::JoinApproved => {
-                Ok(ServerMessage::JoinApproved(JoinApproved::from_tlv(&msg)?))
             }
             ServerOp::Refusal => Ok(ServerMessage::Refusal(Refusal {
                 rid: msg.get_u64(TAG_RID).unwrap_or(0),
@@ -1882,7 +1915,7 @@ impl ServerMessage {
                     .unwrap_or(ErrorCode::Generic),
             })),
             ServerOp::PublicNetworks => Ok(ServerMessage::PublicNetworks(
-                PublicNetworks::from_tlv(&msg)?,
+                PublicNetworks::from_bytes(bytes)?,
             )),
             ServerOp::NewConnection => {
                 Ok(ServerMessage::NewConnection(NewConnection::from_tlv(&msg)?))
@@ -1939,7 +1972,6 @@ impl ServerMessage {
             ServerMessage::Registered(_) => ServerOp::Registered as u32,
             ServerMessage::NetworkResponse(_) => ServerOp::NetworkResponse as u32,
             ServerMessage::JoinStep(_) => ServerOp::JoinStep as u32,
-            ServerMessage::JoinApproved(_) => ServerOp::JoinApproved as u32,
             ServerMessage::Refusal(_) => ServerOp::Refusal as u32,
             ServerMessage::PublicNetworks(_) => ServerOp::PublicNetworks as u32,
             ServerMessage::NewConnection(_) => ServerOp::NewConnection as u32,
@@ -2221,6 +2253,7 @@ pub struct NetworkMembership {
     pub rid: u64,
     pub nid: [u8; 16],
     pub role: Option<NetworkRole>,
+    pub flags: MemberFlags,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2285,7 +2318,14 @@ impl Networks {
                         let role = raw_find(&entries, TAG_ROLE.0)
                             .and_then(raw_u32_val)
                             .map(NetworkRole::from);
-                        networks_list.push(Network { nid, name, role });
+                        let (options, flags) = raw_network_flags(&entries);
+                        networks_list.push(Network {
+                            nid,
+                            name,
+                            role,
+                            options,
+                            flags,
+                        });
                     }
                     t if t == TAG_PEER_ENTRY.0 => {
                         if let Ok(peer) =
@@ -2309,7 +2349,12 @@ impl Networks {
                         let role = raw_find(&entries, TAG_ROLE.0)
                             .and_then(raw_u32_val)
                             .map(NetworkRole::from);
-                        memberships.push(NetworkMembership { nid, rid, role });
+                        memberships.push(NetworkMembership {
+                            nid,
+                            rid,
+                            role,
+                            flags: raw_member_flags(&entries),
+                        });
                     }
                     _ => {}
                 }
@@ -2859,7 +2904,7 @@ impl ServerNotice {
     }
 }
 
-pub(super) fn raw_records(buf: &[u8]) -> Result<Vec<(u32, Vec<u8>)>> {
+pub(crate) fn raw_records(buf: &[u8]) -> Result<Vec<(u32, Vec<u8>)>> {
     let mut out = Vec::new();
     let mut input = buf;
     while !input.is_empty() {
@@ -2880,7 +2925,7 @@ pub(super) fn raw_records(buf: &[u8]) -> Result<Vec<(u32, Vec<u8>)>> {
     Ok(out)
 }
 
-pub(super) fn raw_find(records: &[(u32, Vec<u8>)], tag: u32) -> Option<&[u8]> {
+pub(crate) fn raw_find(records: &[(u32, Vec<u8>)], tag: u32) -> Option<&[u8]> {
     records
         .iter()
         .find(|(t, _)| *t == tag)
@@ -3136,45 +3181,166 @@ mod tests {
         assert!(ControlMessage::parse(&bytes).is_err());
     }
 
+    fn wire_text(text: &str) -> Vec<u8> {
+        let mut wire: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        wire.extend([0, 1]);
+        wire
+    }
+
+    /// The layouts of the search are the ones that the official service took and sent.
     #[test]
-    fn test_public_search_to_tlv() {
+    fn the_search_of_public_networks() {
         let search = PublicSearch {
             id: 7,
             cursor: 3,
-            text_value: "NetSearch".to_string(),
+            text_value: "né".to_string(),
         };
-        let mut msg = TlvMessage::new();
-        search.to_tlv(&mut msg);
-        assert_eq!(msg.get_u64(TAG_REQUEST_ID), Some(7));
-        assert_eq!(msg.get_u64(TAG_CURSOR), Some(3));
+        let sent = raw_records(&search.encode().unwrap()).unwrap();
+        assert_eq!(sent[0], (CLIENT_DIRECTION.0, vec![0, 0, 0, 43]));
+        assert_eq!(sent[1].0, 0x1332);
         assert_eq!(
-            std::str::from_utf8(msg.get_buffer(TAG_QUERY).unwrap()),
-            Ok("NetSearch")
+            raw_records(&sent[1].1).unwrap(),
+            [
+                (0x02000340, 7u64.to_be_bytes().to_vec()),
+                (0x0200030F, 3u64.to_be_bytes().to_vec()),
+                (0x03000306, wire_text("né")),
+            ]
         );
+
+        let found = |name: &[u8], total: u32| {
+            let mut fields = raw_u32(0x01000341, total);
+            fields.extend(raw_buffer(0x03000306, name));
+            raw_buffer(0x1333, &fields)
+        };
+        let mut result = raw_u64(0x02000340, 7);
+        result.extend(raw_u64(0x0200030F, 9));
+        result.extend(raw_u32(0x01000341, 150));
+        result.extend(found(&wire_text("Game A"), 163));
+        result.extend(found(&[0, 7, 0, 1], 5));
+        result.extend(found(&wire_text("Game B"), 2));
+        let mut answer = raw_u32(SERVER_DIRECTION.0, 45);
+        answer.extend(raw_buffer(0x1334, &result));
+        let ServerMessage::PublicNetworks(read) = ServerMessage::from_bytes(&answer).unwrap()
+        else {
+            panic!("not the public networks");
+        };
+        assert_eq!((read.id, read.cursor), (7, 9));
+        let names: Vec<_> = read
+            .networks_list
+            .iter()
+            .map(|n| (n.name.as_str(), n.member_total))
+            .collect();
+        assert_eq!(names, [("Game A", 163), ("Game B", 2)]);
     }
 
     #[test]
-    fn test_public_networks_from_tlv() {
-        let network_inner: Vec<u8> = raw_buffer(0x03000306, "HomeX".as_bytes())
-            .into_iter()
-            .chain(raw_u32(0x01000341, 12))
+    fn a_network_record_says_what_its_administrators_chose() {
+        let record = |tag: u32, more: Vec<u8>| {
+            let mut fields = raw_buffer(TAG_NID.0, &[3; 16]);
+            fields.extend(more);
+            fields.extend(raw_buffer(0x03000306, &wire_text("net")));
+            raw_buffer(tag, &fields)
+        };
+        let mut role = raw_u32(TAG_ROLE.0, 0);
+        role.extend(raw_u32(0x010003A3, 0x31));
+        let snapshot = raw_buffer(0x1316, &record(0x1315, role));
+        let networks = Networks::from_tlv(&TlvMessage::parse(&snapshot).unwrap()).unwrap();
+        let network = &networks.networks_list[0];
+        assert_eq!(network.role, Some(NetworkRole::Pending));
+        assert!(network.options.ask_to_join && !network.options.closed);
+        assert!(network.flags.off && !network.flags.muted);
+
+        // The same, with one field for each option, and what a member did for itself.
+        let mut changes = record(0x1329, raw_buffer(0x0B000323, &[1]));
+        let mut member = raw_buffer(TAG_NID.0, &[3; 16]);
+        member.extend(raw_u64(TAG_RID.0, 5));
+        member.extend(raw_u64(TAG_RID.0, 6));
+        member.extend(raw_u32(TAG_ROLE.0, 1));
+        member.extend(raw_u32(0x010003A4, 2));
+        changes.extend(raw_buffer(0x1318, &member));
+        let mut blocked = raw_u64(TAG_RID.0, 5);
+        blocked.extend(raw_u32(0x010003A0, 2));
+        changes.extend(raw_buffer(0x1355, &blocked));
+        let mut deleted = raw_buffer(TAG_NID.0, &[3; 16]);
+        deleted.extend(raw_u64(TAG_RID.0, 6));
+        changes.extend(raw_buffer(0x132E, &deleted));
+        let message = raw_buffer(0x131F, &changes);
+        let read = NetworksChanges::from_tlv(&TlvMessage::parse(&message).unwrap()).unwrap();
+        assert_eq!(read.dropped, 0);
+        let [NetworkChange::NetworkUpsert(network), NetworkChange::RoleEvent(member), blocked, deleted] =
+            read.changes.as_slice()
+        else {
+            panic!("other changes: {read:?}");
+        };
+        assert!(network.options.closed && !network.options.ask_to_join);
+        assert_eq!(member.target, 5);
+        assert!(member.flags.off && !member.flags.muted);
+        assert_eq!(
+            *blocked,
+            NetworkChange::Blocked {
+                rid: 5,
+                blocked: true
+            }
+        );
+        assert_eq!(*deleted, NetworkChange::NetworkDeleted([3; 16]));
+    }
+
+    #[test]
+    fn a_management_answer_can_hold_its_subject_in_a_nested_record() {
+        let mut request = ManageNetworkRequest {
+            action: NetworkActionCode::ApproveMember,
+            request_id: 7,
+            context: 8,
+            nid: [3; 16],
+            name: String::new(),
+            rid: Some(5),
+            enable: None,
+            settings: None,
+        };
+        let answer = |action: u32, tag: u32, rid: Option<u64>| {
+            let mut subject = raw_buffer(TAG_NID.0, &[3; 16]);
+            if let Some(rid) = rid {
+                subject.extend(raw_u64(TAG_RID.0, rid));
+            }
+            let mut body = raw_u32(TAG_NETWORK_ACTION.0, action);
+            body.extend(raw_u64(TAG_REQUEST_ID.0, 7));
+            body.extend(raw_u32(TAG_CONTEXT.0, 8));
+            body.extend(raw_buffer(tag, &subject));
+            let message = raw_buffer(0x131A, &body);
+            NetworkResponse::from_tlv(&TlvMessage::parse(&message).unwrap()).unwrap()
+        };
+        assert_eq!(
+            answer(5, 0x1318, Some(5)).check_management(&request),
+            Some(NetworkResponseOutcome::Completed)
+        );
+        assert_eq!(
+            answer(5, 0x1318, Some(6)).check_management(&request),
+            None,
+            "the answer is about another device"
+        );
+        request.action = NetworkActionCode::UpdateNetwork;
+        request.rid = None;
+        request.settings = Some(NetworkSettings {
+            ask_to_join: true,
+            closed: false,
+            verifier: Some(vec![1, 2]),
+        });
+        assert_eq!(
+            answer(6, 0x1329, None).check_management(&request),
+            Some(NetworkResponseOutcome::Completed)
+        );
+        let sent = raw_records(&request.encode_management().unwrap()).unwrap();
+        let body = raw_records(&sent[1].1).unwrap();
+        assert_eq!(body.last().unwrap().0, 0x1329);
+        let tags: Vec<_> = raw_records(&body.last().unwrap().1)
+            .unwrap()
+            .iter()
+            .map(|(tag, _)| *tag)
             .collect();
-        let network_container = raw_buffer(0x00001333, &network_inner);
-        let result_container: Vec<u8> = raw_buffer(0x00001333, &network_container)
-            .into_iter()
-            .collect();
-        let msg_bytes: Vec<u8> = raw_u64(0x02000340, 7)
-            .into_iter()
-            .chain(raw_u64(0x0200030F, 3))
-            .chain(raw_buffer(0x00001334, &result_container))
-            .collect();
-        let msg = TlvMessage::parse(&msg_bytes).unwrap();
-        let parsed = PublicNetworks::from_tlv(&msg).unwrap();
-        assert_eq!(parsed.id, 7);
-        assert_eq!(parsed.cursor, 3);
-        assert_eq!(parsed.networks_list.len(), 1);
-        assert_eq!(parsed.networks_list[0].name, "HomeX");
-        assert_eq!(parsed.networks_list[0].member_total, 12);
+        assert_eq!(
+            tags,
+            [0x0D000309, 0x0B000308, 0x0B000323, 0x0B00031C, 0x0A000307]
+        );
     }
 
     #[test]
@@ -3208,20 +3374,20 @@ mod tests {
     }
 
     #[test]
-    fn test_join_approved_from_tlv() {
-        let mut nid = [0u8; 16];
-        nid[0] = 0xab;
-        let row_inner: Vec<u8> = raw_buffer(0x0D000309, &nid)
-            .into_iter()
-            .chain(raw_u64(0x020001E1, 100))
-            .chain(raw_u32(0x0100030A, 2))
-            .collect();
-        let msg_bytes = raw_buffer(0x00001318, &row_inner);
-        let msg = TlvMessage::parse(&msg_bytes).unwrap();
-        let parsed = JoinApproved::from_tlv(&msg).unwrap();
-        assert_eq!(parsed.rows.len(), 1);
-        assert_eq!(parsed.rows[0].rid, 100);
-        assert_eq!(parsed.rows[0].role, NetworkRole::Admin);
+    fn an_approval_brings_the_members_like_a_change() {
+        let mut member = raw_buffer(TAG_NID.0, &[3; 16]);
+        member.extend(raw_u64(TAG_RID.0, 100));
+        member.extend(raw_u32(TAG_ROLE.0, 2));
+        let mut message = raw_u32(SERVER_DIRECTION.0, 42);
+        message.extend(raw_buffer(0x131F, &raw_buffer(0x131E, &member)));
+        let ServerMessage::NetworksChanges(read) = ServerMessage::from_bytes(&message).unwrap()
+        else {
+            panic!("not a change");
+        };
+        assert!(matches!(
+            read.changes.as_slice(),
+            [NetworkChange::MemberUpsert(m)] if m.rid == 100 && m.role == Some(NetworkRole::Admin)
+        ));
     }
 
     #[test]
@@ -3328,7 +3494,7 @@ mod tests {
         else {
             panic!("expected the join step");
         };
-        assert_ne!(step.status, JoinStatus::Ok);
+        assert!(step.refused.is_some());
     }
 
     #[test]
@@ -3971,6 +4137,8 @@ mod leave_confirmation_tests {
             nid: [0; 16],
             name: "né ✓".to_string(),
             rid: None,
+            enable: None,
+            settings: None,
         };
         let encoded = request.encode_management().unwrap();
         let message = TlvMessage::parse(&encoded).unwrap();
@@ -4011,6 +4179,45 @@ mod leave_confirmation_tests {
         );
     }
 
+    /// The record of a device that asks to join says "online" in the older form. The approval
+    /// that follows has no presence at all.
+    #[test]
+    fn the_older_field_says_whether_a_new_member_is_online() {
+        let presence = |online: Option<bool>, bits: Option<u32>| {
+            let mut enc = crate::protocol::tlv::TlvEncoder::new();
+            enc.message(SERVER_DIRECTION, 41).unwrap();
+            enc.open(TAG_CHANGES).unwrap();
+            enc.int32(TAG_CHANGE_NUMBER, 7).unwrap();
+            enc.open(TAG_MEMBER_UPSERT).unwrap();
+            enc.guid(TAG_NID, &[7; 16]).unwrap();
+            enc.int64(TAG_RID, 5).unwrap();
+            enc.text(TAG_NODE_NAME, "new").unwrap();
+            enc.int32(TAG_VIP, 0x1a0a_0b0c).unwrap();
+            if let Some(online) = online {
+                enc.flag(TAG_ONLINE, online).unwrap();
+            }
+            if let Some(bits) = bits {
+                enc.int32(TAG_PRESENCE, bits).unwrap();
+            }
+            enc.close().unwrap();
+            enc.close().unwrap();
+            let ServerMessage::NetworksChanges(read) =
+                ServerMessage::from_bytes(&enc.into_inner()).unwrap()
+            else {
+                panic!("op 41 not recognized");
+            };
+            assert_eq!(read.dropped, 0, "the number of the change is known");
+            let [NetworkChange::MemberUpsert(member)] = read.changes.as_slice() else {
+                panic!("expected one member");
+            };
+            member.peer.as_ref().unwrap().presence
+        };
+        assert_eq!(presence(Some(true), None), Some(PRESENCE_ONLINE));
+        assert_eq!(presence(Some(false), None), Some(0));
+        assert_eq!(presence(Some(true), Some(2)), Some(PRESENCE_BLOCKED));
+        assert_eq!(presence(None, None), None);
+    }
+
     #[test]
     fn a_new_name_of_a_member_is_read_and_an_unreadable_one_is_skipped() {
         let mut enc = crate::protocol::tlv::TlvEncoder::new();
@@ -4048,6 +4255,8 @@ mod leave_confirmation_tests {
             nid: [0xa7; 16],
             name: "test network".to_string(),
             rid: None,
+            enable: None,
+            settings: None,
         };
         let encoded = request.encode_management().unwrap();
         let message_text = TlvMessage::parse(&encoded).unwrap();

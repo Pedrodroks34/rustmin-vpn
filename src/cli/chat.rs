@@ -28,6 +28,16 @@ pub enum ChatCommands {
         )]
         text: String,
     },
+    #[command(about = "Block the chat messages of a member. The connection stays")]
+    Block {
+        #[arg(help = "Number (RID), virtual IP or name of the member")]
+        member: String,
+    },
+    #[command(about = "Allow the chat messages of a member again")]
+    Unblock {
+        #[arg(help = "Number (RID), virtual IP or name of the member")]
+        member: String,
+    },
 }
 
 enum Target {
@@ -51,7 +61,21 @@ pub async fn run(command: ChatCommands) -> crate::Result<()> {
         } => (chats, peers, networks),
         other => return Err(unexpected(other)),
     };
+    let block = matches!(command, ChatCommands::Block { .. });
     match command {
+        ChatCommands::Block { member } | ChatCommands::Unblock { member } => {
+            let rid = peer::find(&peers, &member)?.rid;
+            match client
+                .send_command(&IpcCommand::BlockUser { rid, block })
+                .await?
+            {
+                IpcResponse::Success { message } => {
+                    println!("✓ {}.", printable(&message));
+                    Ok(())
+                }
+                other => Err(unexpected(other)),
+            }
+        }
         ChatCommands::List => {
             if chats.is_empty() {
                 println!("No chat is known now. The list needs the VPN on and a login: see 'rustmin status'.");
@@ -108,7 +132,11 @@ pub async fn run(command: ChatCommands) -> crate::Result<()> {
                 }
             };
             match client
-                .send_command(&IpcCommand::SendChatMessage { chat, text })
+                .send_command(&IpcCommand::SendChatMessage {
+                    chat,
+                    text,
+                    reply_to: None,
+                })
                 .await?
             {
                 IpcResponse::Success { .. } => {
@@ -172,6 +200,7 @@ fn message_text(message: &ChatEntry) -> Option<String> {
         (None, _) => format!("Former member {}", message.author),
     };
     let what = match message.kind {
+        ChatEntryKind::Text if message.blocked => ": (message of a blocked device)".to_string(),
         ChatEntryKind::Text if message.deleted => ": (message deleted)".to_string(),
         ChatEntryKind::Text => {
             let lines: Vec<_> = message.text.lines().map(printable).collect();
@@ -180,6 +209,8 @@ fn message_text(message: &ChatEntry) -> Option<String> {
         }
         ChatEntryKind::Created => " created the chat".to_string(),
         ChatEntryKind::Joined => " joined".to_string(),
+        ChatEntryKind::Muted => " can no longer write in this chat".to_string(),
+        ChatEntryKind::Unmuted => " can write in this chat again".to_string(),
         ChatEntryKind::Left => " left".to_string(),
         ChatEntryKind::Other => return None,
     };
@@ -264,6 +295,7 @@ mod tests {
             reply_to: None,
             edited: false,
             deleted: false,
+            blocked: false,
         };
         let text = message_text(&message).unwrap();
         assert!(text.ends_with("  ana: hi\n    2026-01-01 10:00  You: yes[1A"));

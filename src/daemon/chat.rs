@@ -5,6 +5,7 @@ use super::ipc::{ChatEntry, ChatEntryKind, ChatSummary};
 use super::*;
 use crate::protocol::chat::{
     self, ChatCommand, ChatEvents, ChatMessage, ChatOwner, ChatReply, ListedChat, MessageKind,
+    ReportReason,
 };
 use std::collections::BTreeMap;
 
@@ -120,17 +121,23 @@ impl Chats {
         }
     }
 
-    pub(super) fn apply(&mut self, events: ChatEvents, own_rid: u64) {
+    pub(super) fn apply(
+        &mut self,
+        events: ChatEvents,
+        own_rid: u64,
+        blocked: &std::collections::BTreeSet<u64>,
+    ) {
         self.list(events.opened);
         for message in events.messages {
-            self.message(message, own_rid);
+            let silent = blocked.contains(&message.author);
+            self.message(message, own_rid, silent);
         }
         for chat in events.left {
             self.chats.remove(&chat);
         }
     }
 
-    fn message(&mut self, message: ChatMessage, own_rid: u64) {
+    fn message(&mut self, message: ChatMessage, own_rid: u64, silent: bool) {
         let id = message.chat;
         // A message says nothing about whose chat it is, so an unknown chat stays unknown.
         let Some(chat) = self.chats.get_mut(&id) else {
@@ -139,6 +146,7 @@ impl Chats {
         let known = chat.messages.contains_key(&message.id);
         // Not by the number: an own message, or the list that names the newest one, can be first.
         let unread = !known
+            && !silent
             && !message.edited
             && !message.deleted
             && message.kind == MessageKind::Text
@@ -303,11 +311,21 @@ impl DaemonContext {
 
     /// Whether the chat belongs to a device or to a network of now.
     async fn knows_chat(&self, chat: u64) -> bool {
-        let networks = self.presence.lock().await.broker_networks.clone();
+        let networks = self.presence.lock().await.chat_networks();
         self.chats()
             .summaries(&networks)
             .iter()
             .any(|known| known.id == chat)
+    }
+
+    async fn administers_chat(&self, chat: u64) -> bool {
+        let owner = self.chats().chats.get(&chat).map(|c| c.owner.clone());
+        let Some(ChatOwner::Network(nid)) = owner else {
+            return false;
+        };
+        let evidence = self.presence.lock().await;
+        let role = evidence.details.get(&nid).and_then(|d| d.role);
+        role == Some(NetworkRole::Admin)
     }
 
     /// The messages that are here. The server is asked the first time, or for older ones.
@@ -340,6 +358,7 @@ impl DaemonContext {
     async fn chat_messages(&self, id: u64) -> IpcResponse {
         let own_rid = *self.own_rid.lock().await;
         let own_name = self.own_name.lock().await.clone();
+        let blocked = self.presence.lock().await.blocked.clone();
         let roster = self.roster.lock().await.clone();
         let mut chats = self.chats();
         let Some(chat) = chats.chats.get_mut(&id) else {
@@ -369,9 +388,16 @@ impl DaemonContext {
                         MessageKind::Created => ChatEntryKind::Created,
                         MessageKind::Joined => ChatEntryKind::Joined,
                         MessageKind::Left => ChatEntryKind::Left,
+                        MessageKind::Muted => ChatEntryKind::Muted,
+                        MessageKind::Unmuted => ChatEntryKind::Unmuted,
                         MessageKind::Other => ChatEntryKind::Other,
                     },
-                    text: message.text.clone(),
+                    text: if blocked.contains(&message.author) {
+                        String::new()
+                    } else {
+                        message.text.clone()
+                    },
+                    blocked: blocked.contains(&message.author),
                     reply_to: message.reply_to,
                     edited: message.edited,
                     deleted: message.deleted,
@@ -380,19 +406,150 @@ impl DaemonContext {
         }
     }
 
-    pub(super) async fn send_chat_message(&self, id: u64, text: &str) -> IpcResponse {
+    async fn text_for_chat(
+        &self,
+        id: u64,
+        text: &str,
+    ) -> std::result::Result<String, Box<IpcResponse>> {
         let text = text.trim();
         if text.is_empty() || text.encode_utf16().count() > chat::MAX_TEXT_CHARS {
-            return refusal(400, "A message has 1 to 4000 characters");
+            return Err(Box::new(refusal(400, "A message has 1 to 4000 characters")));
         }
         if !self.knows_chat(id).await {
-            return refusal(404, "This chat does not exist");
+            return Err(Box::new(refusal(404, "This chat does not exist")));
         }
-        let text = chat::clean_text(text);
+        Ok(chat::clean_text(text))
+    }
+
+    /// `text` replaces the one of the message. `None` deletes the message. The server sends the
+    /// changed message to everybody, also to this device.
+    pub(super) async fn change_chat_message(
+        &self,
+        id: u64,
+        message: u64,
+        text: Option<&str>,
+    ) -> IpcResponse {
+        let command = match text {
+            Some(text) => match self.text_for_chat(id, text).await {
+                Ok(text) => ChatCommand::Edit {
+                    chat: id,
+                    message,
+                    text,
+                },
+                Err(answer) => return *answer,
+            },
+            None if self.knows_chat(id).await => ChatCommand::Delete { chat: id, message },
+            None => return refusal(404, "This chat does not exist"),
+        };
+        let own_rid = *self.own_rid.lock().await;
+        let deletes = text.is_none();
+        let administrator = deletes && self.administers_chat(id).await;
+        let allowed = self.chats().chats.get(&id).is_some_and(|chat| {
+            chat.messages.get(&message).is_some_and(|m| {
+                (m.author == own_rid || administrator) && m.kind == MessageKind::Text && !m.deleted
+            })
+        });
+        if !allowed && deletes {
+            return refusal(
+                403,
+                "Only an administrator can delete the message of another member",
+            );
+        }
+        if !allowed {
+            return refusal(403, "Only an own message can be changed");
+        }
+        let done = match text {
+            Some(_) => "Message changed",
+            None => "Message deleted",
+        };
+        self.chat_order(&command, done).await
+    }
+
+    pub(super) async fn report_message(
+        &self,
+        id: u64,
+        message: u64,
+        reason: ReportReason,
+        text: &str,
+    ) -> IpcResponse {
+        let text = text.trim();
+        if text.encode_utf16().count() > chat::MAX_TEXT_CHARS {
+            return refusal(400, "The text of a report has up to 4000 characters");
+        }
+        let own_rid = *self.own_rid.lock().await;
+        let of_others = self.chats().chats.get(&id).is_some_and(|chat| {
+            chat.messages
+                .get(&message)
+                .is_some_and(|m| m.author != own_rid && m.kind == MessageKind::Text && !m.deleted)
+        });
+        if !of_others {
+            return refusal(403, "Only a message of another device can be reported");
+        }
+        let command = ChatCommand::Report {
+            message,
+            reason,
+            text: chat::clean_text(text),
+        };
+        self.chat_order(&command, "Message reported to the operator of the service")
+            .await
+    }
+
+    async fn chat_order(&self, command: &ChatCommand, done: &str) -> IpcResponse {
+        match self.chat_request(command, |_, _| ()).await {
+            Ok(()) => IpcResponse::Success {
+                message: done.to_string(),
+            },
+            Err(answer) => *answer,
+        }
+    }
+
+    pub(super) async fn block_user(&self, rid: u64, block: bool) -> IpcResponse {
+        if rid == 0 || rid == *self.own_rid.lock().await {
+            return refusal(400, "This device cannot be blocked");
+        }
+        let done = if block {
+            "The chat messages of this device are blocked"
+        } else {
+            "The chat messages of this device are allowed again"
+        };
+        self.chat_order(&ChatCommand::Block { rid, block }, done)
+            .await
+    }
+
+    pub(super) async fn mute_member(&self, nid: [u8; 16], rid: u64, mute: bool) -> IpcResponse {
+        let chat = self
+            .chats()
+            .chats
+            .iter()
+            .find(|(_, chat)| chat.owner == ChatOwner::Network(nid))
+            .map(|(id, _)| *id);
+        let Some(chat) = chat else {
+            return refusal(404, "This chat does not exist");
+        };
+        let done = if mute {
+            "The member can no longer write in the chat of the network"
+        } else {
+            "The member can write in the chat of the network again"
+        };
+        self.chat_order(&ChatCommand::Mute { chat, rid, mute }, done)
+            .await
+    }
+
+    pub(super) async fn send_chat_message(
+        &self,
+        id: u64,
+        text: &str,
+        reply_to: Option<u64>,
+    ) -> IpcResponse {
+        let text = match self.text_for_chat(id, text).await {
+            Ok(text) => text,
+            Err(answer) => return *answer,
+        };
         let own_rid = *self.own_rid.lock().await;
         let command = ChatCommand::Send {
             chat: id,
             text: text.clone(),
+            reply_to,
         };
         // The server also sends the message back as an event, which replaces this one.
         let accept = |chats: &mut Chats, reply: ChatReply| {
@@ -403,11 +560,11 @@ impl DaemonContext {
                     author: own_rid,
                     kind: MessageKind::Text,
                     text,
-                    reply_to: None,
+                    reply_to,
                     edited: false,
                     deleted: false,
                 };
-                chats.message(message, own_rid);
+                chats.message(message, own_rid, false);
             }
         };
         match self.chat_request(&command, accept).await {
@@ -484,9 +641,13 @@ mod tests {
         let mut chats = Chats::default();
         chats.list(listed(Some(50)));
         // Only the end of the history is known: a change of an older message waits for it.
-        chats.apply(event(text(7, 40, OTHER, "changed")), OWN);
+        chats.apply(
+            event(text(7, 40, OTHER, "changed")),
+            OWN,
+            &Default::default(),
+        );
         assert!(ids(&chats).is_empty());
-        chats.apply(event(text(7, 60, OTHER, "live")), OWN);
+        chats.apply(event(text(7, 60, OTHER, "live")), OWN, &Default::default());
         assert_eq!(ids(&chats), [60]);
         assert_eq!(chats.chats[&7].next_request(), Some((60, false)));
         chats.history(
@@ -496,7 +657,11 @@ mod tests {
             vec![text(7, 40, OTHER, "a"), text(7, 50, OWN, "b")],
         );
         assert_eq!(ids(&chats), [40, 50, 60]);
-        chats.apply(event(text(7, 40, OTHER, "changed")), OWN);
+        chats.apply(
+            event(text(7, 40, OTHER, "changed")),
+            OWN,
+            &Default::default(),
+        );
         assert_eq!(chats.chats[&7].messages[&40].text, "changed");
 
         // Another device wrote while a request for older ones was on its way.
@@ -544,7 +709,7 @@ mod tests {
             chats.list(listed(Some(50)));
             let mut message = text(7, 60, OTHER, "a");
             change(&mut message);
-            chats.apply(event(message), OWN);
+            chats.apply(event(message), OWN, &Default::default());
             chats.chats[&7].unread
         };
         assert!(unread(|_| {}));
@@ -566,8 +731,8 @@ mod tests {
         chats.list(other);
         let long = "a".repeat(16_000);
         for id in 1..=1500 {
-            chats.apply(event(text(7, id, OTHER, &long)), OWN);
-            chats.apply(event(text(8, id, OTHER, "short")), OWN);
+            chats.apply(event(text(7, id, OTHER, &long)), OWN, &Default::default());
+            chats.apply(event(text(8, id, OTHER, "short")), OWN, &Default::default());
         }
         let chat = &chats.chats[&7];
         assert!(chat.bytes <= MAX_CHAT_BYTES && !chat.more());
@@ -582,7 +747,11 @@ mod tests {
             let mut more = listed(None);
             more[0].chat = number;
             chats.list(more);
-            chats.apply(event(text(number, 1, OTHER, &long)), OWN);
+            chats.apply(
+                event(text(number, 1, OTHER, &long)),
+                OWN,
+                &Default::default(),
+            );
         }
         assert_eq!(chats.chats.len(), MAX_CHATS);
         let total: usize = chats.chats.values().map(|chat| chat.bytes).sum();
@@ -593,7 +762,11 @@ mod tests {
     fn a_chat_is_shown_only_for_a_network_of_now() {
         let mut chats = Chats::default();
         chats.list(listed(None));
-        chats.apply(event(text(9, 1, OTHER, "unknown chat")), OWN);
+        chats.apply(
+            event(text(9, 1, OTHER, "unknown chat")),
+            OWN,
+            &Default::default(),
+        );
         let networks = BTreeMap::from([("net".to_string(), NID)]);
         assert_eq!(chats.summaries(&networks).len(), 1);
         assert!(chats.summaries(&BTreeMap::new()).is_empty());

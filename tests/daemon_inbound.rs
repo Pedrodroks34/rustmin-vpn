@@ -135,7 +135,7 @@ fn msg_networks(
         enc.open(TAG_NETWORK_CONTAINER).expect("network");
         enc.guid(TAG_NID, &nid).expect("nid");
         enc.text(TAG_NETWORK_NAME, name).expect("network name");
-        enc.int32(TAG_ROLE, 0).expect("role");
+        enc.int32(TAG_ROLE, 1).expect("role");
         enc.close().expect("close network");
     }
     let selective = include_b || std::env::var_os("INBOUND_SEVERAL_NETWORKS").is_some();
@@ -158,12 +158,14 @@ fn msg_networks(
         let main_nid = network.map_or(NID, |(_, nid)| nid);
         enc.guid(TAG_NID, &main_nid).expect("nid");
         enc.int64(TAG_RID, PEER_RID).expect("rid");
+        enc.int32(TAG_ROLE, 1).expect("role");
         enc.close().expect("close membership");
         if selective {
             enc.open(rustmin_vpn::protocol::control::TAG_MEMBERSHIP)
                 .unwrap();
             enc.guid(TAG_NID, &NID_B).unwrap();
             enc.int64(TAG_RID, PEER_RID).unwrap();
+            enc.int32(TAG_ROLE, 1).unwrap();
             enc.close().unwrap();
         }
         for (rid, vip, name, nid) in [
@@ -182,6 +184,7 @@ fn msg_networks(
                 .unwrap();
             enc.guid(TAG_NID, &nid).unwrap();
             enc.int64(TAG_RID, rid).unwrap();
+            enc.int32(TAG_ROLE, 1).unwrap();
             enc.close().unwrap();
         }
     }
@@ -200,6 +203,7 @@ fn msg_roster(presence: Option<u32>) -> Vec<u8> {
     enc.int32(TAG_VIP, u32::from_be_bytes(PEER_VIP))
         .expect("vip");
     enc.text(TAG_NODE_NAME, "peer").expect("name");
+    enc.int32(TAG_ROLE, 1).expect("role");
     enc.text(
         TAG_SERVER_TEXT,
         if std::env::var_os("GUI_NAT_ROLE").is_some() {

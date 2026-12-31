@@ -79,6 +79,7 @@ async fn poll(config: &PollConfig, events: &mut VecDeque<String>) -> DaemonSnaps
         broker_rtt_us,
         vpn,
         mut chats,
+        firewall,
     }) = result
     else {
         let (availability, reason) = match result {
@@ -174,6 +175,7 @@ async fn poll(config: &PollConfig, events: &mut VecDeque<String>) -> DaemonSnaps
                 rtt_us: peer.rtt_us.filter(|_| authenticated),
                 connected_ms: peer.connected_ms.filter(|_| authenticated),
                 policy: peer.policy,
+                blocked: peer.blocked,
             }
         })
         .collect();
@@ -191,17 +193,25 @@ async fn poll(config: &PollConfig, events: &mut VecDeque<String>) -> DaemonSnaps
                 }),
                 name,
                 owned: true,
+                standing: Default::default(),
             })
             .collect()
     } else {
         memberships
             .into_iter()
-            .map(|membership| Network {
-                id: Some(membership.id),
-                nid: Some(membership.nid),
-                name: membership.name,
-                owned: true,
-                peers: membership.peers,
+            .map(|mut membership| {
+                for member in &mut membership.standing.members {
+                    let name = member.name.as_deref().map(super::format::display_name);
+                    member.name = name.filter(|name| !name.trim().is_empty());
+                }
+                Network {
+                    id: Some(membership.id),
+                    nid: Some(membership.nid),
+                    name: membership.name,
+                    owned: true,
+                    peers: membership.peers,
+                    standing: membership.standing,
+                }
             })
             .collect()
     };
@@ -240,6 +250,7 @@ async fn poll(config: &PollConfig, events: &mut VecDeque<String>) -> DaemonSnaps
         transport_control: vpn.is_some(),
         vpn: vpn.unwrap_or_default(),
         chats,
+        firewall,
     }
 }
 
@@ -317,6 +328,7 @@ mod tests {
             name: name.to_string(),
             owned: true,
             peers: Vec::new(),
+            standing: Default::default(),
         };
         let mut networks = [
             network("30", "ho\u{200b}me"),
