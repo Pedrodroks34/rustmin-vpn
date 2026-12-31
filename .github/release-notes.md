@@ -1,5 +1,11 @@
 Rustmin VPN is an unofficial, native Linux client that is compatible with Radmin VPN. It has a service, a command line and a window. It is not made, endorsed or supported by Famatech.
 
+## Security: update from 1.1.0 and older
+
+**1.1.0 and older versions counted a device as a member of a network when it had only asked to join.** This program could accept a connection from that device before an administrator approved it. It concerns networks that accept requests to join without the password.
+
+@VERSION@ allows a connection only when both devices are approved members and neither turned the network off. Tests in the source cover this, and it was checked with the official Windows client. There is no other remedy in the older versions, so please update.
+
 ## New in @VERSION@
 
 - **Firewall for the VPN**, for IPv4 and IPv6, with three modes: Protected, Gaming / custom rules, and Unrestricted. It does not change UFW, firewalld or your own rules. It warns you when UFW is active and has no rule for the VPN.
@@ -8,9 +14,8 @@ Rustmin VPN is an unofficial, native Linux client that is compatible with Radmin
 - **IPv6** between the members.
 - **Chat.** Reply, change, delete, block a member and report a message.
 - The window starts in English, and there is a README in Portuguese.
-- **Security.** Corrections in the check of who is a member of a network. Update from an older version.
 
-An installed version keeps its device, networks and settings in the update. **After an update, open Settings and choose a mode of the firewall.** Until then the members of your networks can reach your computer as before. A new installation starts with Protected. If the window was open during the update, close it and open it again.
+An installed version keeps its device, networks and settings in the update. **After an update, open Settings and choose a mode of the firewall.** Until then the members of your networks can reach your computer as before, unless another firewall stops them. A new installation starts with Protected. If the window was open during the update, close it and open it again.
 
 ## Read this first
 
@@ -80,12 +85,20 @@ Your device identity and your settings stay. [Installation](https://github.com/P
 
 [Validation](https://github.com/Pedrodroks34/rustmin-vpn/blob/@TAG@/docs/VALIDATION.md) says what was tested with the official service and the official Windows client, with which package, and what was not. Most of the new functions were tested with the official Windows client, with development builds of the source of @VERSION@. The long transfers and the recovery after failures were tested with 0.1.0-35 only.
 
+## Not tested
+
+- **firewalld.** The commands that the window shows for it were never run.
+- **The report of a chat message** with the official service. A test report would go to the people who check real ones. It was tested with a simulated service only.
+- **One IPv6 ping failed.** It was sent right after a member was accepted, and got no answer. It did not happen again in 12 repetitions, and the cause is not known.
+- **Public networks with traffic.** The search works with the official service. A connection to the members of such a network was not tested.
+- arm64 on a real desktop, and the installation of its RPM and its portable archive.
+- A run of several hours with this version.
+
 ## Known limitations
 
 - Tested with one version of the official Windows client, 2.1.4952.2.
 - There is no kill switch, no remote control with Radmin Viewer and Server, no proxy and no automatic update.
-- UFW and firewalld also filter the VPN. If one is active, the settings show the command that lets the VPN through.
-- The report of a chat message was tested with a simulated service only.
+- UFW and firewalld also filter the VPN. If one is active, the settings show the command that lets the VPN through. The warning does not look at rules of UFW for single ports.
 - A connection that ends without a message, for example when a cable is pulled out, is noticed after about 65 seconds.
 - In the automatic mode, a connection over the relay needs at least 30 seconds to change to a direct one. After a young direct connection broke, the next direct attempt waits 10 minutes.
 - A connection that the Windows client started keeps its transport.

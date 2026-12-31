@@ -28,7 +28,7 @@ Most of this was tested with the official Windows client. [Validation](docs/VALI
 
 ### Security
 
-- Corrections in the check of who is a member of a network. Update from 1.1.0 or older.
+- **Update from 1.1.0 or older.** They counted a device as a member of a network when it had only asked to join, so this program could accept a connection from it before an administrator approved it. Now both devices must be approved members, and neither may have turned the network off.
 
 ## 1.1.0
 

@@ -93,8 +93,10 @@ Se o serviço falhar cinco vezes em um minuto, o systemd para de tentar. Veja [T
 - **A criptografia e o login no serviço oficial passaram por uma revisão do código só com ajuda de IA. Nenhum criptógrafo humano os revisou.** O protocolo também tem [fraquezas conhecidas](docs/SECURITY.md#known-limits) que este cliente não consegue eliminar.
 - Não há kill switch. Quando a VPN cai, os programas podem usar outro caminho de rede.
 - As senhas das redes ficam só na memória. Você precisa delas só para entrar em uma rede.
-- O UFW e o firewalld também filtram a VPN, e este programa nunca os altera. Quando um deles está ativo, os ajustes mostram o comando que libera a VPN.
+- O UFW e o firewalld também filtram a VPN, e este programa nunca os altera. Quando um deles está ativo, os ajustes mostram o comando que libera a VPN. Isso foi testado com o UFW, não com o firewalld.
 - A denúncia de uma mensagem do chat foi testada só com um servidor simulado, porque uma denúncia de teste chegaria às pessoas que analisam as reais.
+- Um ping IPv6 ficou sem resposta logo depois que um membro foi aceito. Não aconteceu de novo, e a causa não é conhecida.
+- Uma rede pública foi encontrada e listada, mas não usada com tráfego.
 - Estas funções do cliente oficial faltam: controle remoto com o Radmin Viewer e o Radmin Server, proxy, atualização automática e o aviso de que alguém está digitando.
 - Jogos e outros programas quase não foram testados.
 - Não houve teste de várias horas com estes programas. O mais longo registrado, com um pacote mais antigo, levou cerca de três horas, só por TCP direto.

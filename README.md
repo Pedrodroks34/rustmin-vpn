@@ -93,8 +93,10 @@ If the service fails five times in a minute, systemd stops trying. See [Troubles
 - **The cryptography and the login to the official service had a source review with AI assistance only. No human cryptographer has reviewed them.** The protocol also has [known weaknesses](docs/SECURITY.md#known-limits) that this client cannot remove.
 - There is no kill switch. When the VPN goes down, programs may use another network path.
 - Network passwords are kept in memory only. You need them only to join a network.
-- UFW and firewalld also filter the VPN, and this program never changes them. When one of them is active, the settings show the command that lets the VPN through.
+- UFW and firewalld also filter the VPN, and this program never changes them. When one of them is active, the settings show the command that lets the VPN through. This was tested with UFW, not with firewalld.
 - The report of a chat message was tested with a simulated server only, because a test report would go to the people who check real ones.
+- One IPv6 ping got no answer right after a member was accepted. It did not happen again, and the cause is not known.
+- A public network was found and listed, but not used with traffic.
 - These functions of the official client are missing: remote control with Radmin Viewer and Server, proxy, automatic updates, and the sign that somebody is typing.
 - Games and other programs are mostly untested.
 - No run of several hours was made with these programs. The longest recorded run, with an older package, took about three hours over direct TCP only.

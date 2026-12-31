@@ -249,6 +249,8 @@ No run of several hours was made with these programs. A run of five hours was pl
 - The service had one capability, `CAP_NET_ADMIN`, and set its rules without a program such as `nft`.
 - With Protected no port answered, with and without UFW. Ping worked over IPv4 and IPv6.
 - With 25565/tcp in the list, UFW blocked the port until it had the rule from `sudo ufw allow in on rustmin0`. Then only this port answered, over IPv4 and IPv6. A second port stayed closed.
+- With Protected, the ports also stayed closed without UFW, after `nft flush ruleset`, and while UFW let everything in from the VPN. Before that, a port in the list was open, so the check could see the difference.
+- When the service could not reach the firewall of the kernel, it did not make the interface. `rustmin status` showed the reason. The VPN came back after the repair.
 - The warning about the missing rule came and went with the rule. The rules of UFW were the same before and after the changes of the mode.
 
 **Packages.** The four packages for x86_64 were built in clean systems and passed `verify.py`. In throwaway copies of Arch Linux, Debian 12 and Fedora 44, each one replaced 1.1.0 and kept the identity, and the service answered. The Arch package also ran from its unit in the container, with the official service and the Windows client:
